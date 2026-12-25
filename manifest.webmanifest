@@ -1,0 +1,19 @@
+{
+  "name": "Breakage",
+  "short_name": "Breakage",
+  "description": "Pour unspoken rants into fragile objects and smash them to pieces.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f2eb",
+  "theme_color": "#f5f2eb",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
