@@ -129,7 +129,7 @@ function historyView(){
    return `<button data-day="${day(date)}" ${entries.length?'':'disabled'}>${date.getDate()}<b>${entries.length||'·'}</b></button>`
  })
  main.innerHTML=`<section class="form"><h1>${t('我的记录','My logs')}</h1>
- <p>${t('近七天 · 记录 '+total+' 次，完成 '+done+' 件小事','Last 7 days · '+total+' entries, '+done+' actions done')}</p>
+ <p>${t('近七天 · 记录 '+total+' 次，完成 '+done+' 件小事','Last 7 days · '+total+(total===1?' entry, ':' entries, ')+done+(done===1?' action done':' actions done'))}</p>
  <div class="week">${week.join('')}</div>
  <button class="primary">${t('写下新的念头','New check-in')}　＋</button>
  <p class="hint">${available?t('仅保存在当前浏览器。清除网站数据也会清空记录。','Only in this browser. Clearing site data removes logs.'):t('无法写入浏览器，刷新后更改可能丢失。','Storage unavailable. Changes may be lost on refresh.')}</p>

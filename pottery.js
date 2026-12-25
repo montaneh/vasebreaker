@@ -79,7 +79,12 @@ export function breakable(canvas,type,finish){
  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches
  c.scale(2,2)
  c.drawImage(pot,0,0,400,400)
+ // Spread the central pieces across all seven taps, along with edge slivers.
+ const pixels=c.getImageData(0,0,800,800).data
  const shards=cells()
+ for(const s of shards){
+   s.solid=pixels[(Math.floor(s.y*2)*800+Math.floor(s.x*2))*4+3]>0
+ }
  let hits=0,frame
  function draw(now){
    c.clearRect(0,0,400,400)
@@ -108,7 +113,11 @@ export function breakable(canvas,type,finish){
    const dist=s=>Math.hypot(s.x-x,s.y-y)
    const left=shards.filter(s=>!s.start).sort((a,b)=>dist(a)-dist(b))
    const now=performance.now()
-   for(const s of left.slice(0,Math.ceil(left.length/(7-hits)))){
+   const batch=[true,false].flatMap(solid=>{
+     const group=left.filter(s=>s.solid===solid)
+     return group.slice(0,Math.ceil(group.length/(7-hits)))
+   })
+   for(const s of batch){
      Object.assign(s,{start:now,vx:(s.x-200)*3+Math.random()*250-125,vy:80+Math.random()*350,spin:Math.random()*18-9})
    }
    hits++
