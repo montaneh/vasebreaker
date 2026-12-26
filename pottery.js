@@ -1,7 +1,7 @@
 // Multi-object Fragile Table & Chain-Reaction Destruction Engine for Breakage.
 // Zero auto-shatter on spawn, O(1) cached spawning for rapid spam-clicking,
 // object-to-object bowling collisions, and full-table arm-sweep destruction.
-import { playPlace, playCrack, playShatter, playTinkle } from './sound.js?v=3'
+import { playPlace, playCrack, playShatter, playTinkle } from './sound.js?v=10'
 
 const paintCache = new Map()
 const templateCache = new Map()
@@ -135,11 +135,26 @@ function drawFloorShadow(c, x, y, rx, alpha = 1, caustic = null) {
   if (alpha <= 0 || rx <= 0) return
   c.save()
   c.globalAlpha = alpha
-  const g = c.createRadialGradient(x, y, rx * 0.08, x, y, rx)
-  g.addColorStop(0, caustic || 'rgba(34, 26, 20, 0.22)')
-  g.addColorStop(0.45, 'rgba(34, 26, 20, 0.11)')
-  g.addColorStop(1, 'rgba(34, 26, 20, 0)')
-  oval(c, x, y, rx, 13, g)
+  // 1. Directional studio soft shadow cast slightly right-back (matching overhead-left key light)
+  const dir = c.createRadialGradient(x + rx * 0.24, y + 1.5, rx * 0.08, x + rx * 0.24, y + 1.5, rx * 1.42)
+  dir.addColorStop(0, 'rgba(18, 20, 19, 0.20)')
+  dir.addColorStop(0.45, 'rgba(18, 20, 19, 0.09)')
+  dir.addColorStop(1, 'rgba(18, 20, 19, 0)')
+  oval(c, x + rx * 0.24, y + 1.5, rx * 1.42, 15, dir)
+
+  // 2. Centered diffuse ambient occlusion pool
+  const amb = c.createRadialGradient(x, y + 1, rx * 0.06, x, y + 1, rx * 1.05)
+  amb.addColorStop(0, caustic || 'rgba(16, 18, 17, 0.26)')
+  amb.addColorStop(0.55, 'rgba(16, 18, 17, 0.10)')
+  amb.addColorStop(1, 'rgba(16, 18, 17, 0)')
+  oval(c, x, y + 1, rx * 1.05, 11, amb)
+
+  // 3. Razor-sharp dark contact shadow directly under the ceramic/glass foot
+  const contact = c.createRadialGradient(x, y, rx * 0.05, x, y, rx * 0.62)
+  contact.addColorStop(0, 'rgba(12, 14, 13, 0.46)')
+  contact.addColorStop(0.62, 'rgba(12, 14, 13, 0.18)')
+  contact.addColorStop(1, 'rgba(12, 14, 13, 0)')
+  oval(c, x, y, rx * 0.62, 5.2, contact)
   c.restore()
 }
 
@@ -151,13 +166,40 @@ function drawGlossRibbon(c, x1, y1, cx1, cy1, x2, y2, width, alpha) {
   c.quadraticCurveTo(cx1 + width, cy1 + 2, x1 + width * 0.45, y1 + 3)
   c.closePath()
   const g = c.createLinearGradient(0, y1, 0, y2)
-  g.addColorStop(0, `rgba(255, 255, 255, ${alpha * 0.25})`)
-  g.addColorStop(0.22, `rgba(255, 255, 255, ${alpha})`)
-  g.addColorStop(0.78, `rgba(255, 255, 255, ${alpha * 0.7})`)
+  g.addColorStop(0, `rgba(255, 255, 255, ${alpha * 0.18})`)
+  g.addColorStop(0.24, `rgba(255, 255, 255, ${alpha})`)
+  g.addColorStop(0.76, `rgba(255, 255, 255, ${alpha * 0.65})`)
   g.addColorStop(1, 'rgba(255, 255, 255, 0)')
   c.fillStyle = g
   c.fill()
   c.restore()
+}
+
+// Curved studio softbox reflection patch (key to photorealistic 3D porcelain & glass)
+function drawSoftboxPatch(c, x, y, rx, ry, rot, alpha = 0.72) {
+  c.save()
+  c.translate(x, y)
+  c.rotate(rot)
+  const g = c.createRadialGradient(0, 0, rx * 0.1, 0, 0, Math.max(rx, ry))
+  g.addColorStop(0, `rgba(255, 255, 255, ${alpha})`)
+  g.addColorStop(0.55, `rgba(255, 255, 254, ${alpha * 0.55})`)
+  g.addColorStop(1, 'rgba(255, 255, 254, 0)')
+  c.fillStyle = g
+  c.beginPath()
+  c.roundRect(-rx, -ry, rx * 2, ry * 2, Math.min(rx, ry) * 0.65)
+  c.fill()
+  c.restore()
+}
+
+// Subtle stoneware micro-grain texture for kiln-fired matte ceramics
+function drawStoneGrain(c, rand, x0, y0, w, h, count, lightAlpha = 0.045, darkAlpha = 0.055) {
+  for (let i = 0; i < count; i++) {
+    const gx = x0 + rand() * w
+    const gy = y0 + rand() * h
+    const r = 0.6 + rand() * 1.15
+    c.fillStyle = i % 2 === 0 ? `rgba(255, 255, 252, ${lightAlpha})` : `rgba(8, 10, 10, ${darkAlpha})`
+    c.fillRect(gx, gy, r, r)
+  }
 }
 
 export function paintItem(type) {
@@ -170,144 +212,204 @@ export function paintItem(type) {
   const rand = seeded(307 + type * 613)
 
   if (type === 0) {
+    // Photorealistic 3D Song Celadon Jade Yuhuchun Vase (matching studio photograph lighting)
     const body = new Path2D(
-      'M 168 58 C 182 84, 185 106, 178 134 C 166 178, 110 206, 110 264 C 110 314, 136 340, 154 348 L 246 348 C 264 340, 290 314, 290 264 C 290 206, 234 178, 222 134 C 215 106, 218 84, 232 58 Z'
+      'M 164 58 C 179 84, 182 108, 175 138 C 164 182, 114 206, 114 264 C 114 312, 138 338, 155 347 L 245 347 C 262 338, 286 312, 286 264 C 286 206, 236 182, 225 138 C 218 108, 221 84, 236 58 Z'
     )
-    oval(c, 200, 349.5, 46, 6.5, '#d7d0c2')
-    oval(c, 200, 347.5, 47, 6.5, '#4c8073')
+    // Unglazed stoneware foot ring + glaze drip bevel
+    oval(c, 200, 350, 44.5, 6.2, '#b9afa2')
+    oval(c, 200, 347.5, 46, 6.4, '#799384')
 
     c.save()
     c.clip(body)
-    const hg = c.createLinearGradient(108, 0, 292, 0)
+    // Primary 3D cylindrical celadon shading (overhead-left softbox + right wall Fresnel bounce)
+    const hg = c.createLinearGradient(112, 0, 288, 0)
     ;[
-      [0, '#2a5248'],
-      [0.14, '#5a9183'],
-      [0.34, '#b8dfd4'],
-      [0.46, '#e6f6f0'],
-      [0.72, '#78ad9f'],
-      [0.9, '#356358'],
-      [1, '#5d9486']
+      [0, '#728a7d'],
+      [0.12, '#99b3a4'],
+      [0.28, '#c5dbd0'],
+      [0.40, '#d7e8df'],
+      [0.58, '#a6bfb1'],
+      [0.82, '#698074'],
+      [0.93, '#7d9689'],
+      [1, '#b6cbbd']
     ].forEach(([s, col]) => hg.addColorStop(s, col))
     c.fillStyle = hg
-    c.fillRect(95, 50, 210, 310)
+    c.fillRect(100, 52, 200, 304)
 
-    const rg = c.createRadialGradient(174, 246, 12, 200, 255, 112)
-    rg.addColorStop(0, 'rgba(255, 255, 255, 0.28)')
-    rg.addColorStop(0.65, 'rgba(255, 255, 255, 0)')
-    rg.addColorStop(1, 'rgba(18, 42, 36, 0.28)')
-    c.fillStyle = rg
-    c.fillRect(95, 50, 210, 310)
+    // Vertical 3D form shading (bright top shoulder, subtle neck undercut shadow, grounded base AO)
+    const vg = c.createLinearGradient(0, 56, 0, 350)
+    vg.addColorStop(0, 'rgba(255, 255, 253, 0.22)')
+    vg.addColorStop(0.10, 'rgba(30, 48, 38, 0.14)')
+    vg.addColorStop(0.32, 'rgba(255, 255, 253, 0.08)')
+    vg.addColorStop(0.76, 'rgba(22, 38, 30, 0.04)')
+    vg.addColorStop(1, 'rgba(18, 32, 25, 0.30)')
+    c.fillStyle = vg
+    c.fillRect(100, 52, 200, 304)
 
-    c.strokeStyle = 'rgba(255, 255, 255, 0.22)'
-    c.lineWidth = 1.2
-    for (let i = -3; i <= 3; i++) {
-      const px = 200 + i * 22
-      c.beginPath()
-      c.moveTo(px - 11, 346)
-      c.quadraticCurveTo(px, 286, px + 11, 346)
-      c.stroke()
-    }
+    // Spherical belly volume glow
+    const vol = c.createRadialGradient(168, 240, 14, 196, 258, 108)
+    vol.addColorStop(0, 'rgba(255, 255, 254, 0.34)')
+    vol.addColorStop(0.55, 'rgba(255, 255, 254, 0.06)')
+    vol.addColorStop(1, 'rgba(24, 42, 34, 0.24)')
+    c.fillStyle = vol
+    c.fillRect(100, 52, 200, 304)
 
-    drawGlossRibbon(c, 177, 74, 178, 122, 140, 204, 9, 0.62)
-    drawGlossRibbon(c, 138, 212, 122, 266, 148, 330, 14, 0.56)
+    // Curved rectangular studio softbox window reflections on neck & shoulder
+    drawSoftboxPatch(c, 166, 232, 16, 36, 0.14, 0.62)
+    drawSoftboxPatch(c, 185, 114, 6.5, 22, -0.06, 0.56)
+    drawGlossRibbon(c, 142, 206, 126, 260, 146, 322, 11, 0.36)
+    // Subtle right Fresnel bounce rim
+    drawGlossRibbon(c, 272, 218, 281, 262, 266, 316, 4.5, 0.24)
     c.restore()
 
-    const gold = c.createLinearGradient(166, 0, 234, 0)
-    gold.addColorStop(0, '#9c732b')
-    gold.addColorStop(0.35, '#fbe29d')
-    gold.addColorStop(0.65, '#d4a249')
-    gold.addColorStop(1, '#8f6722')
-    oval(c, 200, 58, 33.5, 7.2, gold)
-    oval(c, 200, 57.2, 28.5, 5, '#2b4f46')
+    // Sculpted flared celadon lip with bright glaze rim & recessed interior mouth shadow
+    const rimG = c.createLinearGradient(162, 0, 238, 0)
+    rimG.addColorStop(0, '#8ba395')
+    rimG.addColorStop(0.32, '#eaf5ef')
+    rimG.addColorStop(0.66, '#b7ccc0')
+    rimG.addColorStop(1, '#7a9284')
+    oval(c, 200, 58, 36.5, 7.2, rimG)
+    const mouthG = c.createLinearGradient(170, 54, 230, 62)
+    mouthG.addColorStop(0, '#4d6357')
+    mouthG.addColorStop(0.55, '#728a7d')
+    mouthG.addColorStop(1, '#9ab2a4')
+    oval(c, 200, 57.6, 30.5, 4.4, mouthG)
   } else if (type === 1) {
+    // Photorealistic 3D Matte-Charcoal Stoneware Kintsugi Amphora (matching reference center vessel!)
     for (const dir of [-1, 1]) {
       c.save()
       c.translate(200, 0)
       c.scale(dir, 1)
+      // Outer handle shadow & sculpted stoneware tube
       c.beginPath()
-      c.moveTo(22, 92)
-      c.bezierCurveTo(84, 72, 102, 138, 66, 176)
-      c.lineWidth = 13
+      c.moveTo(22, 94)
+      c.bezierCurveTo(84, 72, 98, 142, 66, 182)
+      c.lineWidth = 14
       c.lineCap = 'round'
-      c.strokeStyle = '#181a1e'
+      c.strokeStyle = '#181a1c'
       c.stroke()
 
-      c.lineWidth = 4
-      c.strokeStyle = dir === -1 ? 'rgba(255, 255, 255, 0.28)' : 'rgba(235, 194, 112, 0.32)'
+      c.lineWidth = 8.5
+      c.strokeStyle = dir === -1 ? '#32353a' : '#25282c'
+      c.stroke()
+
+      // Soft studio rim highlight along handle curve
+      c.lineWidth = 2.4
+      c.strokeStyle = dir === -1 ? 'rgba(255, 255, 255, 0.26)' : 'rgba(220, 224, 228, 0.18)'
       c.stroke()
       c.restore()
     }
 
     const body = new Path2D(
-      'M 168 60 L 176 96 C 176 116, 116 132, 116 184 C 116 244, 144 308, 158 348 L 242 348 C 256 308, 284 244, 284 184 C 284 132, 224 116, 224 96 L 232 60 Z'
+      'M 164 60 L 173 98 C 173 118, 114 134, 114 188 C 114 248, 142 308, 156 347 L 244 347 C 258 308, 286 248, 286 188 C 286 134, 227 118, 227 98 L 236 60 Z'
     )
-    oval(c, 200, 349.5, 42, 6, '#c79a44')
-    oval(c, 200, 347.5, 43, 6, '#181a1e')
+    // Sculpted pedestal foot ring
+    oval(c, 200, 350, 44, 6.2, '#141517')
+    oval(c, 200, 347.5, 45, 6.4, '#2a2d32')
 
     c.save()
     c.clip(body)
-    const hg = c.createLinearGradient(114, 0, 286, 0)
+    // Matte-satin charcoal cylindrical shading
+    const hg = c.createLinearGradient(112, 0, 288, 0)
     ;[
-      [0, '#0f1013'],
-      [0.16, '#2a2d34'],
-      [0.34, '#4c515c'],
-      [0.45, '#363a42'],
-      [0.78, '#15171b'],
-      [0.93, '#25282f'],
-      [1, '#3e424c']
+      [0, '#121315'],
+      [0.15, '#26292d'],
+      [0.32, '#41454c'],
+      [0.45, '#303338'],
+      [0.72, '#181a1d'],
+      [0.91, '#23262a'],
+      [1, '#393d43']
     ].forEach(([s, col]) => hg.addColorStop(s, col))
     c.fillStyle = hg
     c.fillRect(100, 52, 200, 306)
 
-    const goldVein = c.createLinearGradient(120, 130, 275, 295)
-    goldVein.addColorStop(0, '#c89338')
-    goldVein.addColorStop(0.45, '#fff0b8')
-    goldVein.addColorStop(0.75, '#e0ac4c')
-    goldVein.addColorStop(1, '#9e6f20')
-    c.strokeStyle = goldVein
+    // Vertical 3D form lighting & shoulder catch-light
+    const vg = c.createLinearGradient(0, 58, 0, 350)
+    vg.addColorStop(0, 'rgba(255, 255, 255, 0.14)')
+    vg.addColorStop(0.16, 'rgba(0, 0, 0, 0.24)')
+    vg.addColorStop(0.40, 'rgba(255, 255, 255, 0.08)')
+    vg.addColorStop(0.86, 'rgba(0, 0, 0, 0.18)')
+    vg.addColorStop(1, 'rgba(0, 0, 0, 0.42)')
+    c.fillStyle = vg
+    c.fillRect(100, 52, 200, 306)
+
+    // Authentic stoneware micro-grain texture
+    drawStoneGrain(c, rand, 110, 60, 180, 290, 950, 0.055, 0.07)
+
+    // Soft satin studio softbox sheen on upper-left shoulder
+    drawSoftboxPatch(c, 162, 190, 24, 42, 0.12, 0.18)
+
+    // Authentic organic branching Kintsugi gold lacquer veins (dark recessed seam + metallic gold + glints)
+    const veins = [
+      [[202, 114], [190, 146], [204, 178], [186, 218], [198, 258], [174, 306], [160, 342]],
+      [[190, 146], [156, 172], [126, 206], [116, 224]],
+      [[204, 178], [238, 198], [268, 232], [278, 256]],
+      [[186, 218], [154, 244], [134, 276]],
+      [[198, 258], [236, 274], [258, 304]],
+      [[156, 172], [148, 144]],
+      [[238, 198], [248, 162], [262, 148]]
+    ]
     c.lineCap = 'round'
     c.lineJoin = 'round'
-    c.lineWidth = 2.6
-    c.beginPath()
-    c.moveTo(234, 118)
-    c.lineTo(206, 166)
-    c.lineTo(218, 204)
-    c.lineTo(174, 258)
-    c.lineTo(154, 316)
-    c.stroke()
-
-    c.lineWidth = 1.5
-    c.beginPath()
-    c.moveTo(206, 166)
-    c.lineTo(162, 192)
-    c.lineTo(134, 224)
-    c.moveTo(218, 204)
-    c.lineTo(258, 236)
-    c.stroke()
-
-    drawGlossRibbon(c, 138, 146, 126, 202, 158, 318, 12, 0.34)
+    // Dark recessed crack channel first
+    c.strokeStyle = 'rgba(8, 9, 10, 0.85)'
+    c.lineWidth = 4.2
+    for (const v of veins) {
+      c.beginPath()
+      v.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)))
+      c.stroke()
+    }
+    // Metallic gold lacquer fill
+    const goldG = c.createLinearGradient(118, 120, 278, 328)
+    goldG.addColorStop(0, '#9e7022')
+    goldG.addColorStop(0.28, '#f4d378')
+    goldG.addColorStop(0.48, '#fff1b5')
+    goldG.addColorStop(0.72, '#d59d3b')
+    goldG.addColorStop(1, '#8c6018')
+    c.strokeStyle = goldG
+    c.lineWidth = 2.3
+    for (const v of veins) {
+      c.beginPath()
+      v.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)))
+      c.stroke()
+    }
+    // Specular gold glints along main vein
+    c.strokeStyle = 'rgba(255, 250, 224, 0.65)'
+    c.lineWidth = 0.8
+    for (const v of veins.slice(0, 3)) {
+      c.beginPath()
+      v.forEach(([x, y], i) => (i ? c.lineTo(x - 0.4, y - 0.4) : c.moveTo(x - 0.4, y - 0.4)))
+      c.stroke()
+    }
     c.restore()
 
-    oval(c, 200, 60, 33.5, 6.8, '#2c3038')
-    oval(c, 200, 59.3, 32, 5.6, '#e6bd6a')
-    oval(c, 200, 59.3, 26.5, 4.2, '#0c0d10')
+    // Sculpted matte charcoal rim + subtle interior depth
+    const rimG = c.createLinearGradient(162, 0, 238, 0)
+    rimG.addColorStop(0, '#181a1d')
+    rimG.addColorStop(0.32, '#51565f')
+    rimG.addColorStop(0.7, '#25282d')
+    rimG.addColorStop(1, '#393d44')
+    oval(c, 200, 60, 36.5, 6.8, rimG)
+    oval(c, 200, 59.6, 29.5, 4.3, '#0b0c0e')
   } else if (type === 2) {
+    // Sculpted 3D Fluted Terracotta Coral Vase
     const body = new Path2D(
       'M 164 68 L 164 102 C 122 114, 118 168, 150 192 C 102 214, 98 298, 144 348 L 256 348 C 302 298, 298 214, 250 192 C 282 168, 278 114, 236 102 L 236 68 Z'
     )
-    oval(c, 200, 349, 56, 7, '#ebd4c5')
+    oval(c, 200, 349.5, 56, 7, '#d9c2b2')
 
     c.save()
     c.clip(body)
     const hg = c.createLinearGradient(98, 0, 302, 0)
     ;[
-      [0, '#852513'],
-      [0.16, '#cc4b30'],
-      [0.36, '#f79579'],
-      [0.48, '#ffc2ad'],
-      [0.74, '#db5c3f'],
-      [0.92, '#992d18'],
-      [1, '#c44a31']
+      [0, '#7d2312'],
+      [0.16, '#c4482e'],
+      [0.36, '#f08b6f'],
+      [0.48, '#f8b59f'],
+      [0.74, '#cf5439'],
+      [0.91, '#8c2916'],
+      [1, '#b84730']
     ].forEach(([s, col]) => hg.addColorStop(s, col))
     c.fillStyle = hg
     c.fillRect(90, 60, 220, 296)
@@ -319,101 +421,112 @@ export function paintItem(type) {
       c.beginPath()
       c.moveTo(topX, 68)
       c.bezierCurveTo(midX, 145, botX, 240, topX + i * 3, 350)
-      c.lineWidth = 2.2
-      c.strokeStyle = i < 0 ? 'rgba(255, 244, 236, 0.30)' : 'rgba(92, 20, 8, 0.22)'
+      c.lineWidth = 2.6
+      c.strokeStyle = i < 0 ? 'rgba(255, 244, 236, 0.34)' : 'rgba(84, 18, 8, 0.28)'
       c.stroke()
     }
 
-    const waist = c.createLinearGradient(0, 178, 0, 208)
-    waist.addColorStop(0, 'rgba(110, 24, 10, 0)')
-    waist.addColorStop(0.5, 'rgba(110, 24, 10, 0.26)')
-    waist.addColorStop(1, 'rgba(110, 24, 10, 0)')
+    const waist = c.createLinearGradient(0, 178, 0, 210)
+    waist.addColorStop(0, 'rgba(98, 22, 10, 0)')
+    waist.addColorStop(0.5, 'rgba(98, 22, 10, 0.32)')
+    waist.addColorStop(1, 'rgba(98, 22, 10, 0)')
     c.fillStyle = waist
-    c.fillRect(95, 178, 210, 30)
+    c.fillRect(95, 178, 210, 32)
 
-    drawGlossRibbon(c, 140, 120, 132, 152, 154, 184, 10, 0.44)
-    drawGlossRibbon(c, 130, 214, 114, 268, 144, 332, 13, 0.46)
+    drawStoneGrain(c, rand, 98, 68, 204, 282, 520, 0.04, 0.05)
+    drawSoftboxPatch(c, 152, 258, 18, 36, 0.14, 0.36)
+    drawSoftboxPatch(c, 154, 146, 12, 22, 0.08, 0.34)
     c.restore()
 
-    oval(c, 200, 68, 36.5, 6.8, '#ffd4c4')
-    oval(c, 200, 68, 31, 4.8, '#6e1c0d')
+    oval(c, 200, 68, 36.5, 6.8, '#f5c2b0')
+    oval(c, 200, 68, 30.5, 4.6, '#5c180b')
   } else if (type === 3) {
-    const footG = c.createLinearGradient(144, 0, 256, 0)
-    footG.addColorStop(0, 'rgba(185, 206, 226, 0.72)')
-    footG.addColorStop(0.3, 'rgba(255, 255, 255, 0.92)')
-    footG.addColorStop(0.7, 'rgba(195, 214, 232, 0.45)')
-    footG.addColorStop(1, 'rgba(240, 248, 255, 0.85)')
-    oval(c, 200, 346, 54, 8.5, footG)
+    // Photorealistic 3D Translucent Studio Crystal Wine Goblet (matching reference right vessel!)
+    // Concentric refractive glass foot disc
+    const footG = c.createLinearGradient(142, 0, 258, 0)
+    footG.addColorStop(0, 'rgba(95, 106, 114, 0.42)')
+    footG.addColorStop(0.18, 'rgba(255, 255, 255, 0.92)')
+    footG.addColorStop(0.5, 'rgba(205, 212, 216, 0.32)')
+    footG.addColorStop(0.82, 'rgba(255, 255, 255, 0.88)')
+    footG.addColorStop(1, 'rgba(88, 98, 106, 0.48)')
+    oval(c, 200, 347, 54, 8.8, footG)
     c.beginPath()
-    c.ellipse(200, 346, 54, 8.5, 0, 0, Math.PI * 2)
-    c.strokeStyle = 'rgba(255, 255, 255, 0.9)'
-    c.lineWidth = 1.4
+    c.ellipse(200, 347, 54, 8.8, 0, 0, Math.PI * 2)
+    c.strokeStyle = 'rgba(55, 64, 70, 0.32)'
+    c.lineWidth = 1.2
+    c.stroke()
+    c.beginPath()
+    c.ellipse(200, 345.5, 48, 6.2, 0, 0, Math.PI * 2)
+    c.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+    c.lineWidth = 1.1
     c.stroke()
 
+    // Crystal stem with refractive dark/bright vertical edges
     const stem = new Path2D(
-      'M 193 216 C 196 248, 196 306, 188 342 L 212 342 C 204 306, 204 248, 207 216 Z'
+      'M 193.5 216 C 196.5 246, 196.5 308, 187 343 L 213 343 C 203.5 308, 203.5 246, 206.5 216 Z'
     )
     c.save()
     c.clip(stem)
     const sg = c.createLinearGradient(188, 0, 212, 0)
-    sg.addColorStop(0, 'rgba(145, 168, 192, 0.68)')
-    sg.addColorStop(0.35, 'rgba(255, 255, 255, 0.95)')
-    sg.addColorStop(0.7, 'rgba(175, 196, 216, 0.42)')
-    sg.addColorStop(1, 'rgba(245, 250, 255, 0.88)')
+    sg.addColorStop(0, 'rgba(58, 66, 72, 0.56)')
+    sg.addColorStop(0.26, 'rgba(255, 255, 255, 0.96)')
+    sg.addColorStop(0.52, 'rgba(175, 184, 190, 0.24)')
+    sg.addColorStop(0.76, 'rgba(255, 255, 255, 0.9)')
+    sg.addColorStop(1, 'rgba(54, 62, 68, 0.52)')
     c.fillStyle = sg
     c.fillRect(184, 214, 32, 134)
     c.restore()
 
+    // Crystal goblet bowl with realistic Fresnel edge thickness & curved softbox window reflection
     const bowl = new Path2D(
-      'M 146 64 C 134 118, 122 158, 144 192 C 162 216, 186 220, 200 220 C 214 220, 238 216, 256 192 C 278 158, 266 118, 254 64 Z'
+      'M 146 66 C 134 118, 123 158, 144 192 C 162 216, 186 221, 200 221 C 214 221, 238 216, 256 192 C 277 158, 266 118, 254 66 Z'
     )
     c.save()
     c.clip(bowl)
     const bg = c.createLinearGradient(124, 0, 276, 0)
-    bg.addColorStop(0, 'rgba(168, 192, 216, 0.58)')
-    bg.addColorStop(0.14, 'rgba(240, 248, 255, 0.22)')
-    bg.addColorStop(0.5, 'rgba(255, 255, 255, 0.12)')
-    bg.addColorStop(0.86, 'rgba(190, 210, 230, 0.26)')
-    bg.addColorStop(1, 'rgba(235, 246, 255, 0.68)')
+    bg.addColorStop(0, 'rgba(64, 74, 80, 0.44)')
+    bg.addColorStop(0.08, 'rgba(255, 255, 255, 0.62)')
+    bg.addColorStop(0.24, 'rgba(245, 248, 250, 0.14)')
+    bg.addColorStop(0.50, 'rgba(255, 255, 255, 0.06)')
+    bg.addColorStop(0.78, 'rgba(220, 228, 234, 0.16)')
+    bg.addColorStop(0.92, 'rgba(255, 255, 255, 0.58)')
+    bg.addColorStop(1, 'rgba(58, 68, 74, 0.46)')
     c.fillStyle = bg
-    c.fillRect(118, 60, 164, 166)
+    c.fillRect(118, 62, 164, 166)
 
-    const wine = new Path2D('M 126 142 Q 200 150, 274 136 L 274 224 L 126 224 Z')
-    c.save()
-    c.clip(wine)
-    const wg = c.createRadialGradient(178, 168, 8, 200, 182, 74)
-    wg.addColorStop(0, '#eb2f52')
-    wg.addColorStop(0.48, '#9e112c')
-    wg.addColorStop(0.88, '#4a0411')
-    wg.addColorStop(1, '#780b20')
-    c.fillStyle = wg
-    c.fillRect(120, 130, 160, 96)
+    // Bottom thick-glass concave refraction lens at base of bowl
+    const baseLens = c.createRadialGradient(200, 202, 6, 200, 214, 58)
+    baseLens.addColorStop(0, 'rgba(255, 255, 255, 0.65)')
+    baseLens.addColorStop(0.55, 'rgba(110, 122, 130, 0.28)')
+    baseLens.addColorStop(1, 'rgba(42, 50, 56, 0.48)')
+    oval(c, 200, 204, 56, 18, baseLens)
+
+    // Curved rectangular studio softbox reflection on left glass wall
+    drawSoftboxPatch(c, 154, 126, 11, 38, 0.06, 0.72)
+    drawGlossRibbon(c, 146, 74, 135, 138, 158, 202, 9, 0.78)
+    drawGlossRibbon(c, 248, 78, 261, 140, 242, 198, 4.5, 0.52)
     c.restore()
 
-    oval(c, 200, 141, 69, 8.5, 'rgba(196, 28, 60, 0.88)', -0.04)
+    // Crisp outer glass refraction contour
     c.beginPath()
-    c.ellipse(200, 141, 68, 8.2, -0.04, 0, Math.PI * 2)
-    c.strokeStyle = 'rgba(255, 196, 208, 0.65)'
-    c.lineWidth = 1.2
-    c.stroke()
-
-    drawGlossRibbon(c, 152, 74, 136, 138, 160, 204, 13, 0.82)
-    drawGlossRibbon(c, 246, 78, 260, 140, 242, 198, 5, 0.45)
-    c.restore()
-
-    c.beginPath()
-    c.moveTo(146, 64)
-    c.bezierCurveTo(134, 118, 122, 158, 144, 192)
-    c.moveTo(254, 64)
-    c.bezierCurveTo(266, 118, 278, 158, 256, 192)
-    c.strokeStyle = 'rgba(255, 255, 255, 0.82)'
-    c.lineWidth = 1.5
+    c.moveTo(146, 66)
+    c.bezierCurveTo(134, 118, 123, 158, 144, 192)
+    c.quadraticCurveTo(168, 218, 200, 221)
+    c.quadraticCurveTo(232, 218, 256, 192)
+    c.bezierCurveTo(277, 158, 266, 118, 254, 66)
+    c.strokeStyle = 'rgba(54, 62, 68, 0.34)'
+    c.lineWidth = 1.4
     c.stroke()
 
     c.beginPath()
-    c.ellipse(200, 64, 54, 6.2, 0, 0, Math.PI * 2)
+    c.ellipse(200, 66, 54, 5.8, 0, 0, Math.PI * 2)
     c.strokeStyle = 'rgba(255, 255, 255, 0.92)'
     c.lineWidth = 1.6
+    c.stroke()
+    c.beginPath()
+    c.ellipse(200, 66.5, 54, 5.8, 0, 0, Math.PI * 2)
+    c.strokeStyle = 'rgba(56, 64, 70, 0.24)'
+    c.lineWidth = 0.8
     c.stroke()
   } else if (type === 4) {
     const outer = new Path2D(
@@ -422,15 +535,15 @@ export function paintItem(type) {
     c.save()
     c.clip(outer)
     const cg = c.createLinearGradient(118, 148, 282, 348)
-    cg.addColorStop(0, 'rgba(255, 252, 245, 0.85)')
+    cg.addColorStop(0, 'rgba(255, 252, 245, 0.88)')
     cg.addColorStop(0.2, 'rgba(225, 236, 245, 0.36)')
     cg.addColorStop(0.5, 'rgba(255, 245, 225, 0.22)')
-    cg.addColorStop(0.82, 'rgba(210, 190, 160, 0.44)')
-    cg.addColorStop(1, 'rgba(255, 250, 238, 0.82)')
+    cg.addColorStop(0.82, 'rgba(180, 165, 142, 0.46)')
+    cg.addColorStop(1, 'rgba(255, 250, 238, 0.84)')
     c.fillStyle = cg
     c.fillRect(116, 146, 168, 206)
 
-    c.fillStyle = 'rgba(255, 255, 255, 0.42)'
+    c.fillStyle = 'rgba(255, 255, 255, 0.45)'
     c.fillRect(118, 322, 164, 28)
 
     const inner = new Path2D(
@@ -454,21 +567,21 @@ export function paintItem(type) {
     c.stroke()
     c.restore()
 
-    c.strokeStyle = 'rgba(255, 255, 255, 0.78)'
+    c.strokeStyle = 'rgba(255, 255, 255, 0.82)'
     c.lineWidth = 1.4
     c.strokeRect(132, 162, 136, 170)
-    drawGlossRibbon(c, 126, 158, 126, 240, 128, 336, 14, 0.76)
+    drawSoftboxPatch(c, 136, 242, 10, 62, 0, 0.65)
     c.restore()
 
-    c.strokeStyle = 'rgba(255, 255, 255, 0.88)'
-    c.lineWidth = 1.6
+    c.strokeStyle = 'rgba(65, 72, 76, 0.32)'
+    c.lineWidth = 1.4
     c.stroke(outer)
 
     const neckG = c.createLinearGradient(176, 0, 224, 0)
-    neckG.addColorStop(0, '#966d25')
+    neckG.addColorStop(0, '#8d6520')
     neckG.addColorStop(0.35, '#fff0b3')
     neckG.addColorStop(0.7, '#cfa048')
-    neckG.addColorStop(1, '#875f1c')
+    neckG.addColorStop(1, '#7c5618')
     c.fillStyle = neckG
     c.fillRect(177, 124, 46, 24)
 
@@ -495,11 +608,11 @@ export function paintItem(type) {
     c.save()
     c.clip(base)
     const wg = c.createLinearGradient(112, 0, 288, 0)
-    wg.addColorStop(0, '#291c14')
-    wg.addColorStop(0.28, '#5c3f2e')
-    wg.addColorStop(0.46, '#78543f')
-    wg.addColorStop(0.8, '#38251b')
-    wg.addColorStop(1, '#4f3628')
+    wg.addColorStop(0, '#241811')
+    wg.addColorStop(0.28, '#5a3d2c')
+    wg.addColorStop(0.46, '#75523d')
+    wg.addColorStop(0.8, '#342218')
+    wg.addColorStop(1, '#4b3325')
     c.fillStyle = wg
     c.fillRect(108, 274, 184, 78)
 
@@ -553,7 +666,7 @@ export function paintItem(type) {
       oval(c, cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, 1.2 + rand() * 2, 1.2 + rand() * 2, `rgba(255, 255, 255, ${0.45 + rand() * 0.5})`)
     }
 
-    drawGlossRibbon(c, 136, 108, 106, 162, 128, 232, 18, 0.84)
+    drawSoftboxPatch(c, 142, 136, 16, 38, 0.42, 0.72)
     c.beginPath()
     c.arc(cx, cy, R - 8, 0.25, 1.15)
     c.strokeStyle = 'rgba(255, 255, 255, 0.52)'
@@ -564,8 +677,8 @@ export function paintItem(type) {
 
     c.beginPath()
     c.arc(cx, cy, R, 0, Math.PI * 2)
-    c.strokeStyle = 'rgba(255, 255, 255, 0.9)'
-    c.lineWidth = 1.8
+    c.strokeStyle = 'rgba(65, 76, 84, 0.34)'
+    c.lineWidth = 1.6
     c.stroke()
   } else if (type === 6) {
     const T_Y = 96
@@ -651,12 +764,12 @@ export function paintItem(type) {
     c.fillRect(96, 50, 208, 240)
 
     const bounce = c.createRadialGradient(216, 248, 6, 210, 240, 65)
-    bounce.addColorStop(0, 'rgba(255, 150, 140, 0.42)')
-    bounce.addColorStop(1, 'rgba(255, 150, 140, 0)')
+    bounce.addColorStop(0, 'rgba(255, 180, 175, 0.42)')
+    bounce.addColorStop(1, 'rgba(255, 180, 175, 0)')
     c.fillStyle = bounce
     c.fillRect(110, 170, 180, 118)
 
-    drawGlossRibbon(c, 148, 86, 116, 132, 132, 198, 20, 0.86)
+    drawSoftboxPatch(c, 148, 128, 16, 36, 0.35, 0.78)
     oval(c, 137, 214, 5.5, 8.5, 'rgba(255, 255, 255, 0.72)', 0.25)
     c.restore()
   }
@@ -748,6 +861,8 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
   let guideShowAfter = performance.now() + 250
   let comboStreak = 0
   let comboFade = 0
+  let lastImpactForce = 0
+  let impactFlash = 0
   let sweepingClear = false
   let sweepProgress = 0
   let shakeAmp = 0
@@ -757,39 +872,95 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
   let lastFrame = performance.now()
   let destroyed = false
 
-  function restingYFor() {
-    return FLOOR_Y - HALF_H
+  // Persistent baked rubble layer so every smash permanently adds shards to the chamber floor!
+  const rubbleCanvas = document.createElement('canvas')
+  const rubbleCtx = rubbleCanvas.getContext('2d')
+  let hasBakedRubble = false
+
+  function clearRubbleLayer() {
+    hasBakedRubble = false
+    rubbleCtx.setTransform(1, 0, 0, 1, 0, 0)
+    rubbleCtx.clearRect(0, 0, rubbleCanvas.width, rubbleCanvas.height)
+  }
+
+  function drawShardOn(ctx, s, alpha = 1) {
+    ctx.save()
+    ctx.globalAlpha = alpha
+    if (s.settled) {
+      ctx.fillStyle = 'rgba(16, 18, 17, 0.22)'
+      ctx.beginPath()
+      ctx.ellipse(s.x + 2, s.y + 3, 7 * s.scale, 2.6 * s.scale, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.translate(s.x, s.y)
+    ctx.rotate(s.rot)
+    ctx.scale(s.scale, s.scale)
+    ctx.translate(-s.lx, -s.ly)
+    ctx.clip(s.path)
+    ctx.drawImage(s.potRef, 0, 0, 400, 400)
+    ctx.globalCompositeOperation = 'source-atop'
+    ctx.strokeStyle = s.material === 'glass' ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 244, 226, 0.65)'
+    ctx.lineWidth = 2.1
+    ctx.stroke(s.path)
+    ctx.restore()
+  }
+
+  function drawLatexOn(ctx, l, alpha = 1) {
+    ctx.save()
+    ctx.globalAlpha = alpha
+    ctx.translate(l.x, l.y)
+    ctx.rotate(l.rot)
+    ctx.beginPath()
+    ctx.moveTo(-l.w / 2, 0)
+    ctx.quadraticCurveTo(0, l.w * l.curl * 0.45, l.w / 2, 0)
+    ctx.strokeStyle = l.color
+    ctx.lineWidth = l.h
+    ctx.lineCap = 'round'
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  function restingYFor(floorOffset = 0) {
+    return FLOOR_Y + floorOffset - HALF_H
   }
 
   function maxEntitiesAllowed() {
-    return W < 540 ? 6 : 10
+    return W < 540 ? 16 : 28
   }
 
-  // Pick the most open horizontal spot on the studio table so spam-clicking lines up treasures neatly!
-  function pickOpenTableX() {
-    if (entities.length === 0) return W / 2
-    const margin = Math.max(54, HALF_W + 14)
+  // Pick the most open 2.5D spot (x + subtle depth row) so placing more objects visibly fills the chamber!
+  function pickOpenTableSpot() {
+    if (entities.length === 0) return { x: W / 2, floorOffset: 0 }
+    const margin = Math.max(46, HALF_W * 0.72)
     const span = Math.max(40, W - margin * 2)
-    let bestX = W / 2
-    let bestMinDist = -1
-    const candidates = 19
-    for (let i = 0; i < candidates; i++) {
-      // Alternate outward from center
-      const frac = i === 0 ? 0.5 : ((i % 2 === 1 ? 0.5 + Math.ceil(i / 2) / candidates : 0.5 - Math.ceil(i / 2) / candidates))
-      const tx = margin + Math.max(0.03, Math.min(0.97, frac)) * span + (Math.random() - 0.5) * 14
-      let minD = Infinity
-      for (const ent of entities) {
-        minD = Math.min(minD, Math.abs(ent.cx - tx))
-      }
-      if (minD > bestMinDist) {
-        bestMinDist = minD
-        bestX = tx
+    const depthRows = entities.length < 4 ? [0] : [-18, 0, 12]
+    let best = { x: W / 2, floorOffset: 0 }
+    let bestScore = -1
+    const candidates = 23
+    for (const rowOff of depthRows) {
+      for (let i = 0; i < candidates; i++) {
+        const frac = i === 0 ? 0.5 : (i % 2 === 1 ? 0.5 + Math.ceil(i / 2) / candidates : 0.5 - Math.ceil(i / 2) / candidates)
+        const tx = margin + Math.max(0.02, Math.min(0.98, frac)) * span + (Math.random() - 0.5) * 14
+        let minD = Infinity
+        for (const ent of entities) {
+          const dx = ent.cx - tx
+          const dy = ((ent.floorOffset || 0) - rowOff) * 2.4
+          minD = Math.min(minD, Math.hypot(dx, dy))
+        }
+        if (minD > bestScore) {
+          bestScore = minD
+          best = { x: tx, floorOffset: rowOff }
+        }
       }
     }
-    return bestX
+    return best
   }
 
-  function createEntity(type, xPos, animatePop = true) {
+  function pickOpenTableX() {
+    return pickOpenTableSpot().x
+  }
+
+  function createEntity(type, xPos, animatePop = true, floorOffset = 0) {
     const item = ITEMS[type]
     const pot = paintItem(type)
     const tpl = getShardTemplate(type)
@@ -801,7 +972,8 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       shards: tpl.map(s => ({ path: s.path, x: s.x, y: s.y, solid: s.solid, cracked: false, detached: false })),
       layer: null, // Lazily created only if chipped/cracked!
       cx: xPos,
-      cy: restingYFor(item.material),
+      floorOffset,
+      cy: restingYFor(floorOffset),
       vx: 0,
       vy: 0,
       angle: 0,
@@ -890,8 +1062,9 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
   }
 
   function entityScale(ent) {
-    const crowdScale = entities.length > 4 ? Math.max(0.78, 1 - (entities.length - 4) * 0.035) : 1
-    const base = SCALE * crowdScale * ent.spawnScale
+    const crowdScale = entities.length > 5 ? Math.max(0.60, 1 - (entities.length - 5) * 0.022) : 1
+    const depthScale = 1 + ((ent.floorOffset || 0) / 140)
+    const base = SCALE * crowdScale * depthScale * ent.spawnScale
     if (ent.item.material === 'balloon') {
       const chg = grabbedEntity === ent ? chargeLevel * 0.09 : 0
       return base * (1 + Math.min(0.32, ent.stuffedCount * 0.06) + chg)
@@ -925,23 +1098,49 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
     W = rect.width
     H = rect.height
     dpr = Math.min(2, window.devicePixelRatio || 1)
-    canvas.width = Math.round(W * dpr)
-    canvas.height = Math.round(H * dpr)
-    FLOOR_Y = H - 42
-    SCALE = Math.min(0.82, Math.max(0.54, Math.min(W * 0.6, H * 0.72) / 356))
+    const newW = Math.round(W * dpr)
+    const newH = Math.round(H * dpr)
+    canvas.width = newW
+    canvas.height = newH
+
+    // Preserve accumulated floor rubble across resizes
+    if (rubbleCanvas.width !== newW || rubbleCanvas.height !== newH) {
+      let snap = null
+      if (hasBakedRubble && rubbleCanvas.width > 0 && rubbleCanvas.height > 0) {
+        snap = document.createElement('canvas')
+        snap.width = rubbleCanvas.width
+        snap.height = rubbleCanvas.height
+        snap.getContext('2d').drawImage(rubbleCanvas, 0, 0)
+      }
+      rubbleCanvas.width = newW
+      rubbleCanvas.height = newH
+      if (snap) {
+        rubbleCtx.setTransform(1, 0, 0, 1, 0, 0)
+        rubbleCtx.drawImage(snap, 0, 0, newW, newH)
+      }
+    }
+
+    FLOOR_Y = H - 46
+    SCALE = Math.min(0.92, Math.max(0.58, Math.min(W * 0.64, H * 0.78) / 340))
     HALF_H = 148 * SCALE
     HALF_W = 104 * SCALE
 
     for (const ent of entities) {
       if (prevW > 0) ent.cx = Math.max(HALF_W + 10, Math.min(W - HALF_W - 10, (ent.cx / prevW) * W))
       if (ent !== grabbedEntity && !ent.inAir) {
-        ent.cy = restingYFor(ent.item.material)
+        ent.cy = restingYFor(ent.floorOffset || 0)
       }
     }
     if (prevFloor !== FLOOR_Y) {
       const dy = FLOOR_Y - prevFloor
-      for (const s of activeShards) s.y += dy
-      for (const l of latexShreds) l.y += dy
+      for (const s of activeShards) {
+        s.y += dy
+        if (s.floorY) s.floorY += dy
+      }
+      for (const l of latexShreds) {
+        l.y += dy
+        if (l.floorY) l.floorY += dy
+      }
     }
     renderFrame(performance.now())
   }
@@ -949,10 +1148,43 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
   const ro = new ResizeObserver(syncSize)
   ro.observe(canvas)
 
+  function bakeSettledDebris() {
+    rubbleCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    // Stamp oldest settled shards onto the persistent floor canvas so rubble grows endlessly at 60fps!
+    let i = 0
+    while (activeShards.length > 260 && i < activeShards.length) {
+      if (activeShards[i].settled) {
+        const s = activeShards.splice(i, 1)[0]
+        drawShardOn(rubbleCtx, s, 1)
+        hasBakedRubble = true
+      } else {
+        i++
+      }
+    }
+    // If still heavily overflowing mid-explosion, bake the oldest shards cleanly
+    while (activeShards.length > 420) {
+      const s = activeShards.shift()
+      s.y = Math.min(s.floorY || FLOOR_Y - 3, Math.max(FLOOR_Y - 22, s.y))
+      s.settled = true
+      drawShardOn(rubbleCtx, s, 1)
+      hasBakedRubble = true
+    }
+
+    let j = 0
+    while (latexShreds.length > 80 && j < latexShreds.length) {
+      if (latexShreds[j].settled) {
+        const l = latexShreds.splice(j, 1)[0]
+        drawLatexOn(rubbleCtx, l, 1)
+        hasBakedRubble = true
+      } else {
+        j++
+      }
+    }
+  }
+
   function trimDebrisCaps() {
-    while (activeShards.length > 220) activeShards.shift()
-    while (latexShreds.length > 60) latexShreds.shift()
-    while (chips.length > 120) chips.shift()
+    bakeSettledDebris()
+    while (chips.length > 180) chips.shift()
   }
 
   function spawnChips(ent, wx, wy, count, speedScale = 1, boostVx = 0, boostVy = 0, customColor = null) {
@@ -977,6 +1209,10 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
     const radY = wy - ent.cy
     const dist = Math.hypot(radX, radY) || 1
     const burst = 165 + Math.random() * 310 + (power - 100) * 1.65
+    // Spread shards naturally across the 3D perspective floor depth + gradual pile-up as you smash more!
+    const pileLift = Math.min(18, totalSmashedHere * 0.65) * Math.random()
+    const floorSpread = (Math.random() - 0.42) * 34
+    const shardFloorY = Math.min(H - 10, Math.max(FLOOR_Y - 26, FLOOR_Y + floorSpread - pileLift))
     return {
       path: s.path,
       lx: s.x,
@@ -985,7 +1221,8 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       material: ent.item.material,
       scale: entityScale(ent) || SCALE,
       x: wx,
-      y: Math.min(FLOOR_Y - 4, wy),
+      y: Math.min(shardFloorY, wy),
+      floorY: shardFloorY,
       vx: impulseVx * 0.46 + (radX / dist) * burst + (Math.random() - 0.5) * 170,
       vy: impulseVy * 0.28 + (radY / dist) * burst - 125 - Math.random() * 210,
       rot: ent.angle,
@@ -1100,6 +1337,8 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
 
     comboStreak++
     comboFade = 1
+    lastImpactForce = power
+    impactFlash = 1
     totalSmashedHere++
     guideShowAfter = performance.now() + 4500
 
@@ -1412,8 +1651,9 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
         s.x = Math.max(14, Math.min(W - 14, s.x))
         s.vx = -s.vx * 0.48
       }
-      if (s.y >= FLOOR_Y - 3) {
-        s.y = FLOOR_Y - 3
+      const floorLimit = s.floorY || (FLOOR_Y - 3)
+      if (s.y >= floorLimit) {
+        s.y = floorLimit
         s.bounces++
         if (Math.abs(s.vy) > 125 && s.bounces < 4) {
           if (Math.abs(s.vy) > 250 && Math.random() < 0.34) playTinkle(0.28, s.material)
@@ -1437,10 +1677,14 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       l.y += l.vy * dt
       l.rot += l.vrot * dt
       l.vrot *= Math.pow(0.3, dt)
-      if (l.y >= FLOOR_Y - 2) {
-        l.y = FLOOR_Y - 2
+      const lFloor = l.floorY || (FLOOR_Y - 2)
+      if (l.y >= lFloor) {
+        l.y = lFloor
         l.settled = true
       }
+    }
+    if (activeShards.length > 260 || latexShreds.length > 80) {
+      bakeSettledDebris()
     }
 
     for (let i = chips.length - 1; i >= 0; i--) {
@@ -1518,7 +1762,7 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
     if (sweepingClear && sweepProgress < 1) return true
     if (isGuideActive(now)) return true
     if (!disableGuide && !reduce && !sweepingClear && entities.length > 0 && now < guideShowAfter) return true
-    if (shakeAmp > 0 || flashAlpha > 0 || grabbedEntity || comboFade > 0) return true
+    if (shakeAmp > 0 || flashAlpha > 0 || grabbedEntity || comboFade > 0 || impactFlash > 0) return true
     if (chips.length || shockwaves.length || ashMotes.length || wordShards.length || slashTrail.length) return true
     for (const ent of entities) {
       if (ent.spawnScale < 1 || ent.gulpSquash > 0 || ent.inAir || Math.abs(ent.angle) > 0.004) return true
@@ -1542,64 +1786,265 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
     c.setTransform(dpr, 0, 0, dpr, 0, 0)
     c.clearRect(0, 0, W, H)
 
+    if (impactFlash > 0) impactFlash = Math.max(0, impactFlash - dt * 0.85)
+
     c.save()
     if (shakeAmp > 0) {
       c.translate((Math.random() - 0.5) * shakeAmp * 2, (Math.random() - 0.5) * shakeAmp * 2)
     }
 
-    // Horizon line
-    const floorGrad = c.createLinearGradient(24, 0, W - 24, 0)
-    floorGrad.addColorStop(0, 'rgba(30, 34, 31, 0)')
-    floorGrad.addColorStop(0.18, 'rgba(30, 34, 31, 0.11)')
-    floorGrad.addColorStop(0.82, 'rgba(30, 34, 31, 0.11)')
-    floorGrad.addColorStop(1, 'rgba(30, 34, 31, 0)')
-    c.strokeStyle = floorGrad
+    // True 1-Point Perspective 3D Recessed Physical Test Chamber (ceiling, side walls, back wall, floor + AO)
+    const perspX = Math.max(38, Math.min(126, W * 0.135))
+    const backT = Math.max(26, Math.min(62, H * 0.125))
+    const backB = FLOOR_Y - Math.max(22, Math.min(44, H * 0.085))
+    const backL = perspX
+    const backR = W - perspX
+    const backW = backR - backL
+    const backH = backB - backT
+
+    // 1. Ceiling Plane (shadowed upper recess)
+    const ceilG = c.createLinearGradient(0, 0, 0, backT)
+    ceilG.addColorStop(0, '#bdbeba')
+    ceilG.addColorStop(0.55, '#caccc8')
+    ceilG.addColorStop(1, '#d4d6d1')
+    c.fillStyle = ceilG
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.lineTo(W, 0)
+    c.lineTo(backR, backT)
+    c.lineTo(backL, backT)
+    c.closePath()
+    c.fill()
+
+    // 2. Left Side Wall Plane (directional studio shadow gradient)
+    const leftG = c.createLinearGradient(0, 0, backL, 0)
+    leftG.addColorStop(0, '#cdd0cb')
+    leftG.addColorStop(0.45, '#d5d7d2')
+    leftG.addColorStop(1, '#bec0bb')
+    c.fillStyle = leftG
+    c.beginPath()
+    c.moveTo(0, 0)
+    c.lineTo(backL, backT)
+    c.lineTo(backL, backB)
+    c.lineTo(0, H)
+    c.closePath()
+    c.fill()
+
+    // 3. Right Side Wall Plane (soft studio bounce light)
+    const rightG = c.createLinearGradient(W, 0, backR, 0)
+    rightG.addColorStop(0, '#e3e5e0')
+    rightG.addColorStop(0.55, '#d8dad5')
+    rightG.addColorStop(1, '#c4c6c1')
+    c.fillStyle = rightG
+    c.beginPath()
+    c.moveTo(W, 0)
+    c.lineTo(W, H)
+    c.lineTo(backR, backB)
+    c.lineTo(backR, backT)
+    c.closePath()
+    c.fill()
+
+    // 4. Back Wall Plane (matte architectural stone with overhead softbox glow)
+    const backG = c.createLinearGradient(backL, backT, backR, backB)
+    backG.addColorStop(0, '#cbcdc8')
+    backG.addColorStop(0.48, '#d9dbd6')
+    backG.addColorStop(1, '#d1d3ce')
+    c.fillStyle = backG
+    c.fillRect(backL, backT, backW, backH)
+
+    // Soft overhead studio spotlight pool on back wall
+    const wallLight = c.createRadialGradient(W * 0.5, backT + backH * 0.42, 16, W * 0.5, backT + backH * 0.48, backW * 0.62)
+    wallLight.addColorStop(0, 'rgba(255, 255, 252, 0.46)')
+    wallLight.addColorStop(0.6, 'rgba(255, 255, 252, 0.12)')
+    wallLight.addColorStop(1, 'rgba(84, 88, 82, 0.08)')
+    c.fillStyle = wallLight
+    c.fillRect(backL, backT, backW, backH)
+
+    // Ceiling-to-back-wall & corner ambient occlusion shadows
+    const topAO = c.createLinearGradient(0, backT, 0, backT + 36)
+    topAO.addColorStop(0, 'rgba(22, 25, 23, 0.16)')
+    topAO.addColorStop(1, 'rgba(22, 25, 23, 0)')
+    c.fillStyle = topAO
+    c.fillRect(backL, backT, backW, 36)
+
+    const leftAO = c.createLinearGradient(backL, 0, backL + 30, 0)
+    leftAO.addColorStop(0, 'rgba(22, 25, 23, 0.14)')
+    leftAO.addColorStop(1, 'rgba(22, 25, 23, 0)')
+    c.fillStyle = leftAO
+    c.fillRect(backL, backT, 30, backH)
+
+    const rightAO = c.createLinearGradient(backR, 0, backR - 30, 0)
+    rightAO.addColorStop(0, 'rgba(22, 25, 23, 0.11)')
+    rightAO.addColorStop(1, 'rgba(22, 25, 23, 0)')
+    c.fillStyle = rightAO
+    c.fillRect(backR - 30, backT, 30, backH)
+
+    // 5. Floor Plane (luminous matte studio porcelain deck coming forward)
+    const floorG = c.createLinearGradient(0, backB, 0, H)
+    floorG.addColorStop(0, '#d6d8d3')
+    floorG.addColorStop(0.24, '#e6e7e2')
+    floorG.addColorStop(0.76, '#eff0ec')
+    floorG.addColorStop(1, '#e1e3de')
+    c.fillStyle = floorG
+    c.beginPath()
+    c.moveTo(0, H)
+    c.lineTo(backL, backB)
+    c.lineTo(backR, backB)
+    c.lineTo(W, H)
+    c.closePath()
+    c.fill()
+
+    // Floor-to-back-wall ambient occlusion crease
+    const floorAO = c.createLinearGradient(0, backB, 0, backB + 28)
+    floorAO.addColorStop(0, 'rgba(22, 25, 23, 0.18)')
+    floorAO.addColorStop(0.45, 'rgba(22, 25, 23, 0.06)')
+    floorAO.addColorStop(1, 'rgba(22, 25, 23, 0)')
+    c.fillStyle = floorAO
+    c.beginPath()
+    c.moveTo(backL - 24, backB + 28)
+    c.lineTo(backL, backB)
+    c.lineTo(backR, backB)
+    c.lineTo(backR + 24, backB + 28)
+    c.closePath()
+    c.fill()
+
+    // Crisp 3D perspective architectural seam lines
+    c.strokeStyle = 'rgba(26, 29, 27, 0.17)'
     c.lineWidth = 1
     c.beginPath()
-    c.moveTo(24, FLOOR_Y + 3)
-    c.lineTo(W - 24, FLOOR_Y + 3)
+    c.moveTo(0, 0); c.lineTo(backL, backT)
+    c.moveTo(W, 0); c.lineTo(backR, backT)
+    c.moveTo(0, H); c.lineTo(backL, backB)
+    c.moveTo(W, H); c.lineTo(backR, backB)
+    c.strokeRect(backL + 0.5, backT + 0.5, backW - 1, backH - 1)
     c.stroke()
 
-    const rubbleAlpha = sweepingClear ? Math.max(0, 1 - sweepProgress * 1.15) : 1
+    // Subtle calibration hairlines, crosshairs & millimeter scales
+    if (!disableGuide && W >= 360) {
+      const midY = backT + backH * 0.52
+      c.strokeStyle = 'rgba(26, 29, 27, 0.075)'
+      c.lineWidth = 1
+      c.beginPath()
+      c.moveTo(0, H * 0.52); c.lineTo(backL, midY); c.lineTo(backR, midY); c.lineTo(W, H * 0.52)
+      c.moveTo(W * 0.5, 0); c.lineTo(W * 0.5, backT); c.lineTo(W * 0.5, backB)
+      c.moveTo(backL * 0.52, backT * 0.52); c.lineTo(backL * 0.52, H - (H - backB) * 0.52)
+      c.moveTo(W - backL * 0.52, backT * 0.52); c.lineTo(W - backL * 0.52, H - (H - backB) * 0.52)
+      c.stroke()
 
-    // Draw shattered floor shards behind live objects so new vases stand cleanly on top of rubble!
-    if (rubbleAlpha > 0.01) {
-      for (const s of activeShards) {
-        c.save()
-        c.globalAlpha = rubbleAlpha
-        c.translate(s.x, s.y)
-        c.rotate(s.rot)
-        c.scale(s.scale, s.scale)
-        c.translate(-s.lx, -s.ly)
-        c.clip(s.path)
-        c.drawImage(s.potRef, 0, 0, 400, 400)
-        c.globalCompositeOperation = 'source-atop'
-        c.strokeStyle = s.material === 'glass' ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 244, 226, 0.65)'
-        c.lineWidth = 2.1
-        c.stroke(s.path)
-        c.restore()
+      c.strokeStyle = 'rgba(26, 29, 27, 0.28)'
+      const crossPts = [
+        [W * 0.5, midY],
+        [backL + backW * 0.25, midY],
+        [backL + backW * 0.75, midY],
+        [backL * 0.52, (H * 0.52 + midY) * 0.5],
+        [W - backL * 0.52, (H * 0.52 + midY) * 0.5],
+        [W * 0.5, backT * 0.52]
+      ]
+      for (const [cx, cy] of crossPts) {
+        c.beginPath()
+        c.moveTo(cx - 6, cy); c.lineTo(cx + 6, cy)
+        c.moveTo(cx, cy - 6); c.lineTo(cx, cy + 6)
+        c.stroke()
       }
 
-      for (const l of latexShreds) {
-        c.save()
-        c.globalAlpha = rubbleAlpha
-        c.translate(l.x, l.y)
-        c.rotate(l.rot)
-        c.beginPath()
-        c.moveTo(-l.w / 2, 0)
-        c.quadraticCurveTo(0, l.w * l.curl * 0.45, l.w / 2, 0)
-        c.strokeStyle = l.color
-        c.lineWidth = l.h
-        c.lineCap = 'round'
-        c.stroke()
-        c.restore()
+      const br = 9
+      const bx1 = backL + 14
+      const bx2 = backR - 14
+      const by1 = backT + 14
+      const by2 = backB - 14
+      c.strokeStyle = 'rgba(26, 29, 27, 0.26)'
+      c.beginPath()
+      c.moveTo(bx1, by1 + br); c.lineTo(bx1, by1); c.lineTo(bx1 + br, by1)
+      c.moveTo(bx2 - br, by1); c.lineTo(bx2, by1); c.lineTo(bx2, by1 + br)
+      c.moveTo(bx1, by2 - br); c.lineTo(bx1, by2); c.lineTo(bx1 + br, by2)
+      c.moveTo(bx2 - br, by2); c.lineTo(bx2, by2); c.lineTo(bx2, by2 - br)
+      c.stroke()
+
+      c.strokeStyle = 'rgba(26, 29, 27, 0.16)'
+      c.beginPath()
+      const topTickL = backL + backW * 0.26
+      const topTickR = backR - backW * 0.26
+      for (let x = topTickL; x <= topTickR; x += 6) {
+        const idx = Math.round((x - topTickL) / 6)
+        const len = idx % 10 === 0 ? 8 : idx % 5 === 0 ? 5.5 : 3
+        c.moveTo(x, backT + 2); c.lineTo(x, backT + 2 + len)
+      }
+      for (let x = backL + 24; x <= backR - 24; x += 6) {
+        const idx = Math.round((x - (backL + 24)) / 6)
+        const len = idx % 10 === 0 ? 7.5 : idx % 5 === 0 ? 5 : 2.5
+        c.moveTo(x, backB - 2); c.lineTo(x, backB - 2 - len)
+      }
+      const frontL = Math.max(40, backL * 0.72)
+      const frontR = W - frontL
+      for (let x = frontL; x <= frontR; x += 8) {
+        const idx = Math.round((x - frontL) / 8)
+        const len = idx % 10 === 0 ? 7 : idx % 5 === 0 ? 4.5 : 2.5
+        c.moveTo(x, H - 6); c.lineTo(x, H - 6 - len)
+      }
+      c.stroke()
+
+      const activeEnt = grabbedEntity || entities[entities.length - 1]
+      const matCode = activeEnt
+        ? activeEnt.item.material === 'ceramic' ? 'CERAMIC' : activeEnt.item.material === 'glass' ? 'CRYSTAL' : 'LATEX'
+        : 'CLEARED'
+      const specIdx = activeEnt ? String(activeEnt.type + 1).padStart(2, '0') : '--'
+      const sealedTotal = entities.reduce((acc, e) => acc + e.stuffedCount, 0)
+      const stressKpa = (sealedTotal * 14.2 + chargeLevel * 98.5).toFixed(1)
+
+      c.font = '500 9.5px "SF Mono", ui-monospace, Menlo, monospace'
+      c.textBaseline = 'top'
+      c.textAlign = 'left'
+      c.fillStyle = 'rgba(26, 29, 27, 0.54)'
+      c.fillText(`MATERIAL: ${matCode}`, bx1 + 8, by1 + 6)
+      c.fillText(`READY · ${specIdx}/08`, bx1 + 8, by1 + 19)
+
+      c.textAlign = 'right'
+      c.fillText('CHAMBER: 01', bx2 - 8, by1 + 6)
+      c.fillStyle = chargeLevel > 0.1 || Number(stressKpa) > 20 ? '#e84a27' : 'rgba(26, 29, 27, 0.54)'
+      c.fillText(`STRESS: ${stressKpa} kPa`, bx2 - 8, by1 + 19)
+      if (lastImpactForce > 0) {
+        c.fillStyle = impactFlash > 0.05 ? '#e84a27' : 'rgba(26, 29, 27, 0.45)'
+        c.fillText(`IMPACT: ${lastImpactForce} N`, bx2 - 8, by1 + 32)
       }
     }
 
-    // Draw all live fragile objects on the table (grabbed one last so it renders in front!)
+    // Deep recessed outer bezel shadow cast onto the chamber walls
+    const edgeTop = c.createLinearGradient(0, 0, 0, 20)
+    edgeTop.addColorStop(0, 'rgba(18, 22, 19, 0.24)')
+    edgeTop.addColorStop(1, 'rgba(18, 22, 19, 0)')
+    c.fillStyle = edgeTop
+    c.fillRect(0, 0, W, 20)
+
+    const edgeLeft = c.createLinearGradient(0, 0, 16, 0)
+    edgeLeft.addColorStop(0, 'rgba(18, 22, 19, 0.16)')
+    edgeLeft.addColorStop(1, 'rgba(18, 22, 19, 0)')
+    c.fillStyle = edgeLeft
+    c.fillRect(0, 0, 16, H)
+
+    const rubbleAlpha = sweepingClear ? Math.max(0, 1 - sweepProgress * 1.15) : 1
+
+    // Draw persistent baked rubble + live shattered floor shards behind live objects!
+    if (rubbleAlpha > 0.01) {
+      if (hasBakedRubble) {
+        c.save()
+        c.globalAlpha = rubbleAlpha
+        const liftY = sweepingClear ? -sweepProgress * 32 : 0
+        c.drawImage(rubbleCanvas, 0, liftY, W, H)
+        c.restore()
+      }
+      for (const s of activeShards) {
+        drawShardOn(c, s, rubbleAlpha)
+      }
+      for (const l of latexShreds) {
+        drawLatexOn(c, l, rubbleAlpha)
+      }
+    }
+
+    // Draw all live fragile objects back-to-front by depth row (grabbed one always in front!)
+    const byDepth = [...entities].sort((a, b) => (a.floorOffset || 0) - (b.floorOffset || 0))
     const ordered = grabbedEntity
-      ? [...entities.filter(e => e !== grabbedEntity), grabbedEntity]
-      : entities
+      ? [...byDepth.filter(e => e !== grabbedEntity), grabbedEntity]
+      : byDepth
 
     // Compute active visual gesture demonstration so the user instinctively sees how to smash!
     const showGuide = isGuideActive(now)
@@ -1620,13 +2065,13 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       const isGrabbed = ent === grabbedEntity
       const hLift = ent.hoverAmt * 4
       const drawCy = ent.cy - hLift
-      const lift = Math.max(0, FLOOR_Y - HALF_H - drawCy)
+      const entFloorY = FLOOR_Y + (ent.floorOffset || 0)
+      const lift = Math.max(0, entFloorY - HALF_H - drawCy)
       const shadowScale = Math.max(0.35, 1 - lift / 380) * ent.spawnScale
       const shadowAlpha = Math.max(0.15, 1 - lift / 330)
-      drawFloorShadow(c, ent.cx, FLOOR_Y + 3, ent.item.shadowR * SCALE * shadowScale, shadowAlpha, ent.item.caustic)
+      drawFloorShadow(c, ent.cx, entFloorY + 3, ent.item.shadowR * SCALE * shadowScale, shadowAlpha, ent.item.caustic)
 
       const chg = isGrabbed ? chargeLevel : 0
-      // Nervous pent-up simmer when stuffed with a rant, plus anticipation flinch as sweep guide passes!
       const simmer = !reduce && !isGrabbed && ent.stuffedCount > 0
         ? Math.sin(now * 0.028 + ent.bobSeed) * (Math.sin(now * 0.0035 + ent.bobSeed) > 0.55 ? 1.6 : 0.35)
         : 0
@@ -1639,14 +2084,13 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       const jx = (rageJitter ? (Math.random() - 0.5) * rageJitter * 2 : 0) + simmer + sweepFlinch
       const jy = rageJitter ? (Math.random() - 0.5) * rageJitter * 2 : 0
 
-      // Magnetic hover target ring inviting grab / strike!
       if (ent.hoverAmt > 0.04 && !isGrabbed) {
         c.save()
         c.beginPath()
         c.arc(ent.cx, drawCy + 6, HALF_W * 0.96, 0, Math.PI * 2)
-        c.strokeStyle = `rgba(168, 75, 43, ${ent.hoverAmt * 0.34})`
-        c.setLineDash([5, 5])
-        c.lineWidth = 1.5
+        c.strokeStyle = `rgba(232, 74, 39, ${ent.hoverAmt * 0.42})`
+        c.setLineDash([4, 4])
+        c.lineWidth = 1.4
         c.stroke()
         c.restore()
       }
@@ -1662,21 +2106,144 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       c.drawImage(ent.layer || ent.pot, -200, -202, 400, 400)
       c.restore()
 
-      // Visibly seal the user's rant slip onto/inside the vessel so they smash THEIR OWN WORDS!
+      // Realistic silver chrome binder-clipped vertical cream specimen card (matching studio instrument reference)
       if (ent.label && ent.spawnScale > 0.7) {
         c.save()
-        c.translate(ent.cx + jx, drawCy + jy + (ent.item.material === 'balloon' ? -22 : 12))
-        c.rotate(ent.angle * 0.7)
-        c.font = '600 12px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
-        const tw = Math.min(132, c.measureText(ent.label).width + 18)
-        c.fillStyle = 'rgba(24, 26, 24, 0.74)'
+        const tagOffX = ent.item.material === 'balloon' ? 14 : Math.min(26, HALF_W * 0.28)
+        const tagOffY = ent.item.material === 'balloon' ? -10 : -HALF_H * 0.04
+        c.translate(ent.cx + jx + tagOffX, drawCy + jy + tagOffY)
+        c.rotate(ent.angle * 0.65 - 0.13)
+
+        const tw = 56
+        const th = 76
+        const cardX = -tw / 2
+        const cardY = -th / 2 + 6
+
+        // 1. Layered soft cast shadow onto the curved vessel body
+        c.fillStyle = 'rgba(14, 18, 16, 0.10)'
         c.beginPath()
-        c.roundRect(-tw / 2, -11, tw, 22, 11)
+        c.roundRect(cardX + 4.5, cardY + 6, tw, th, 2)
         c.fill()
-        c.fillStyle = '#faf8f3'
+        c.fillStyle = 'rgba(14, 18, 16, 0.22)'
+        c.beginPath()
+        c.roundRect(cardX + 2.2, cardY + 3.2, tw, th, 1.8)
+        c.fill()
+
+        // 2. Vertical cream archival cardstock with subtle directional paper shading
+        const paperG = c.createLinearGradient(cardX, cardY, cardX + tw, cardY + th)
+        paperG.addColorStop(0, '#f9f8f4')
+        paperG.addColorStop(0.55, '#f2f1eb')
+        paperG.addColorStop(1, '#e6e4dc')
+        c.fillStyle = paperG
+        c.beginPath()
+        c.roundRect(cardX, cardY, tw, th, 1.5)
+        c.fill()
+        c.strokeStyle = 'rgba(26, 29, 27, 0.18)'
+        c.lineWidth = 0.85
+        c.stroke()
+
+        // Subtle contact shadow cast by the chrome clamp onto the top of the card
+        const jawShadow = c.createLinearGradient(0, cardY, 0, cardY + 12)
+        jawShadow.addColorStop(0, 'rgba(16, 20, 18, 0.20)')
+        jawShadow.addColorStop(1, 'rgba(16, 20, 18, 0)')
+        c.fillStyle = jawShadow
+        c.fillRect(cardX + 1, cardY + 1, tw - 2, 11)
+
+        // 3. Wrapped rant text (up to 3 bold lines, left-aligned like specimen label)
+        c.font = '600 10.5px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
+        c.fillStyle = '#181b19'
+        c.textAlign = 'left'
+        c.textBaseline = 'top'
+        const maxLineW = tw - 12
+        const lines = []
+        let cur = ''
+        for (const ch of [...ent.label]) {
+          if (c.measureText(cur + ch).width > maxLineW && cur.length > 0) {
+            lines.push(cur)
+            cur = ch
+            if (lines.length === 2) break
+          } else {
+            cur += ch
+          }
+        }
+        if (cur && lines.length < 3) {
+          let last = cur
+          while (c.measureText(last).width > maxLineW && last.length > 1) {
+            last = last.slice(0, -1)
+          }
+          lines.push(last)
+        }
+        const textStartY = cardY + 14
+        lines.forEach((ln, idx) => {
+          c.fillText(ln, cardX + 6, textStartY + idx * 13)
+        })
+
+        // 4. Micro-barcode near bottom of specimen card
+        c.fillStyle = 'rgba(24, 27, 25, 0.78)'
+        const bcX = cardX + 6
+        const bcY = cardY + th - 20
+        const bcW = tw - 12
+        const seedCode = (ent.uid * 31 + ent.type * 17) >>> 0
+        for (let bx = 0; bx < bcW; bx += 2.6) {
+          const hBit = ((seedCode + Math.round(bx * 13)) % 5)
+          const barW = hBit === 0 ? 1.8 : hBit === 1 ? 1.2 : 0.75
+          if (hBit !== 4) c.fillRect(bcX + bx, bcY, barW, 8.5)
+        }
+
+        // 5. Specimen catalog footer (REF. 01 / CERAMIC)
+        const matTag = ent.item.material === 'ceramic' ? 'CERAMIC' : ent.item.material === 'glass' ? 'CRYSTAL' : 'LATEX'
+        const refTag = `REF.${String(ent.type + 1).padStart(2, '0')} / ${matTag}`
+        c.font = '500 5.4px "SF Mono", ui-monospace, Menlo, monospace'
+        c.fillStyle = 'rgba(24, 27, 25, 0.62)'
         c.textAlign = 'center'
-        c.textBaseline = 'middle'
-        c.fillText(ent.label, 0, 0)
+        c.textBaseline = 'bottom'
+        c.fillText(refTag, 0, cardY + th - 3.5)
+
+        // 6. Metallic silver chrome binder clip gripping top-center of card
+        const clipY = cardY - 2
+        // Wire handle loop above clamp
+        c.beginPath()
+        c.ellipse(0, clipY - 9, 6.2, 7.2, 0, Math.PI * 0.12, Math.PI * 0.88, true)
+        c.strokeStyle = 'rgba(20, 24, 22, 0.38)'
+        c.lineWidth = 3.2
+        c.stroke()
+        c.strokeStyle = '#d8dde0'
+        c.lineWidth = 1.9
+        c.stroke()
+        c.strokeStyle = 'rgba(255, 255, 255, 0.85)'
+        c.lineWidth = 0.75
+        c.stroke()
+
+        // Brushed chrome clamp jaw body
+        const jawW = 20
+        const jawH = 12
+        const jawX = -jawW / 2
+        const jawY = clipY - 5
+        const chromeG = c.createLinearGradient(jawX, jawY, jawX + jawW, jawY + jawH)
+        chromeG.addColorStop(0, '#72787d')
+        chromeG.addColorStop(0.24, '#eef1f3')
+        chromeG.addColorStop(0.48, '#a4aab0')
+        chromeG.addColorStop(0.74, '#f7f9fa')
+        chromeG.addColorStop(1, '#585e63')
+        c.fillStyle = chromeG
+        c.beginPath()
+        c.roundRect(jawX, jawY, jawW, jawH, 2.2)
+        c.fill()
+        c.strokeStyle = 'rgba(24, 28, 30, 0.42)'
+        c.lineWidth = 0.75
+        c.stroke()
+
+        // Clamp top lip highlight & center rivet pin
+        c.fillStyle = 'rgba(255, 255, 255, 0.78)'
+        c.fillRect(jawX + 2, jawY + 1.2, jawW - 4, 1.3)
+        c.beginPath()
+        c.arc(0, jawY + jawH * 0.56, 2.1, 0, Math.PI * 2)
+        c.fillStyle = '#5f656a'
+        c.fill()
+        c.beginPath()
+        c.arc(-0.5, jawY + jawH * 0.52, 0.85, 0, Math.PI * 2)
+        c.fillStyle = '#f2f5f7'
+        c.fill()
         c.restore()
       }
 
@@ -1685,8 +2252,8 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
         c.beginPath()
         const ringR = HALF_W * (1.38 - chg * 0.72)
         c.arc(ent.cx, drawCy, ringR, 0, Math.PI * 2)
-        c.strokeStyle = `rgba(196, 62, 36, ${0.25 + chg * 0.55})`
-        c.lineWidth = 1.6 + chg * 2
+        c.strokeStyle = `rgba(232, 74, 39, ${0.32 + chg * 0.62})`
+        c.lineWidth = 1.6 + chg * 2.2
         c.stroke()
         c.restore()
       }
@@ -1734,9 +2301,9 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
     // Subtle background combo streak counter when chaining smashes
     if (comboStreak >= 2 && comboFade > 0.02) {
       c.save()
-      c.globalAlpha = comboFade * 0.22
-      c.font = '700 54px "Songti SC", Georgia, serif'
-      c.fillStyle = '#a84b2b'
+      c.globalAlpha = comboFade * 0.24
+      c.font = '700 54px "SF Mono", ui-monospace, Menlo, monospace'
+      c.fillStyle = '#e84a27'
       c.textAlign = 'center'
       c.fillText(`×${comboStreak}`, W / 2, Math.max(105, FLOOR_Y - HALF_H * 2.15))
       c.restore()
@@ -1754,7 +2321,7 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
         c.beginPath()
         c.moveTo(p0.x, p0.y)
         c.lineTo(p1.x, p1.y)
-        c.strokeStyle = `rgba(168, 75, 43, ${age * frac * 0.72})`
+        c.strokeStyle = `rgba(232, 74, 39, ${age * frac * 0.78})`
         c.lineWidth = 1.2 + frac * 5.2
         c.stroke()
       }
@@ -1766,7 +2333,6 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       const enLang = document.documentElement.lang.startsWith('en')
       c.save()
       if (entities.length === 1) {
-        // Single vessel: animated grab-and-slam arc down onto the floor!
         const ent = entities[0]
         const sx = ent.cx
         const sy = ent.cy + 4
@@ -1775,104 +2341,84 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
         const ctrlX = sx + 64
         const ctrlY = sy - 26
 
-        // Dashed trajectory arc
         c.beginPath()
         c.moveTo(sx, sy)
         c.quadraticCurveTo(ctrlX, ctrlY, ex, ey)
-        c.setLineDash([5, 5])
-        c.strokeStyle = 'rgba(168, 75, 43, 0.42)'
+        c.setLineDash([4, 4])
+        c.strokeStyle = 'rgba(232, 74, 39, 0.48)'
         c.lineWidth = 1.8
         c.stroke()
         c.setLineDash([])
 
-        // Animated ghost puck traveling from vessel to floor impact!
         const cycle = (now % 1600) / 1600
         if (cycle < 0.72) {
           const t = Math.pow(cycle / 0.72, 1.8)
           const gx = (1 - t) * (1 - t) * sx + 2 * (1 - t) * t * ctrlX + t * t * ex
           const gy = (1 - t) * (1 - t) * sy + 2 * (1 - t) * t * ctrlY + t * t * ey
           c.beginPath()
-          c.arc(gx, gy, 8, 0, Math.PI * 2)
-          c.fillStyle = 'rgba(168, 75, 43, 0.88)'
+          c.arc(gx, gy, 7.5, 0, Math.PI * 2)
+          c.fillStyle = 'rgba(232, 74, 39, 0.92)'
           c.fill()
           c.beginPath()
-          c.arc(gx, gy, 14, 0, Math.PI * 2)
-          c.strokeStyle = 'rgba(168, 75, 43, 0.35)'
+          c.arc(gx, gy, 13.5, 0, Math.PI * 2)
+          c.strokeStyle = 'rgba(232, 74, 39, 0.35)'
           c.lineWidth = 1.5
           c.stroke()
         } else {
-          // Floor impact ripple!
           const rp = (cycle - 0.72) / 0.28
           c.beginPath()
           c.arc(ex, ey, 6 + rp * 26, 0, Math.PI * 2)
-          c.strokeStyle = `rgba(168, 75, 43, ${(1 - rp) * 0.65})`
+          c.strokeStyle = `rgba(232, 74, 39, ${(1 - rp) * 0.68})`
           c.lineWidth = 2
           c.stroke()
         }
 
-        // Crisp floating callout pill right above/beside the vessel
-        const label = enLang ? 'Grab & slam it down ↘' : '拽住它，狠狠摔向地面 ↘'
-        c.font = '600 12.5px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
-        const pw = c.measureText(label).width + 24
-        const px = Math.min(W - pw / 2 - 16, Math.max(pw / 2 + 16, ent.cx))
-        const py = Math.max(76, ent.cy - HALF_H - 22)
-        c.fillStyle = 'rgba(28, 32, 29, 0.88)'
-        c.beginPath()
-        c.roundRect(px - pw / 2, py - 14, pw, 28, 14)
-        c.fill()
-        c.fillStyle = '#faf8f3'
+        const label = enLang ? 'DRAG & SLAM' : '拽住摔碎'
+        c.font = '500 10.5px "SF Mono", -apple-system, "PingFang SC", monospace'
+        c.fillStyle = 'rgba(26, 29, 27, 0.44)'
         c.textAlign = 'center'
         c.textBaseline = 'middle'
-        c.fillText(label, px, py)
+        c.fillText(label, W * 0.5, FLOOR_Y + 21)
       } else {
-        // 2+ objects placed on table: animated horizontal sweep comet cutting across the whole row!
         const xs = entities.map(e => e.cx)
         const leftX = Math.max(46, Math.min(...xs) - 56)
         const rightX = Math.min(W - 46, Math.max(...xs) + 56)
         const sweepY = FLOOR_Y - HALF_H * 0.92
 
-        // Subtle horizontal guide rail
         c.beginPath()
         c.moveTo(leftX, sweepY)
         c.lineTo(rightX, sweepY)
-        c.setLineDash([6, 6])
-        c.strokeStyle = 'rgba(168, 75, 43, 0.30)'
-        c.lineWidth = 1.6
+        c.setLineDash([5, 5])
+        c.strokeStyle = 'rgba(232, 74, 39, 0.34)'
+        c.lineWidth = 1.5
         c.stroke()
         c.setLineDash([])
 
         if (guideSweepX > 0) {
           const tailX = Math.max(leftX, guideSweepX - 95)
           const grad = c.createLinearGradient(tailX, 0, guideSweepX, 0)
-          grad.addColorStop(0, 'rgba(168, 75, 43, 0)')
-          grad.addColorStop(1, 'rgba(168, 75, 43, 0.85)')
+          grad.addColorStop(0, 'rgba(232, 74, 39, 0)')
+          grad.addColorStop(1, 'rgba(232, 74, 39, 0.88)')
           c.beginPath()
           c.moveTo(tailX, sweepY)
           c.lineTo(guideSweepX, sweepY)
           c.strokeStyle = grad
-          c.lineWidth = 4.5
+          c.lineWidth = 4
           c.lineCap = 'round'
           c.stroke()
 
           c.beginPath()
-          c.arc(guideSweepX, sweepY, 7.5, 0, Math.PI * 2)
-          c.fillStyle = '#a84b2b'
+          c.arc(guideSweepX, sweepY, 6.5, 0, Math.PI * 2)
+          c.fillStyle = '#e84a27'
           c.fill()
         }
 
-        const label = enLang ? 'Press & swipe across to smash all ➔' : '按住划过整排，一把全砸碎 ➔'
-        c.font = '600 12.5px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
-        const pw = c.measureText(label).width + 26
-        const midX = (leftX + rightX) / 2
-        const py = Math.max(76, FLOOR_Y - HALF_H * 2 - 14)
-        c.fillStyle = 'rgba(28, 32, 29, 0.88)'
-        c.beginPath()
-        c.roundRect(midX - pw / 2, py - 14, pw, 28, 14)
-        c.fill()
-        c.fillStyle = '#faf8f3'
+        const label = enLang ? 'SWIPE ACROSS TO SMASH ALL' : '划过整排全碎'
+        c.font = '500 10.5px "SF Mono", -apple-system, "PingFang SC", monospace'
+        c.fillStyle = 'rgba(26, 29, 27, 0.44)'
         c.textAlign = 'center'
         c.textBaseline = 'middle'
-        c.fillText(label, midX, py)
+        c.fillText(label, W * 0.5, FLOOR_Y + 21)
       }
       c.restore()
     }
@@ -2219,26 +2765,20 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       ensureLoop()
     },
     selectShelfType(nextType) {
-      if (entities.length === 0) {
-        const ent = createEntity(nextType, W / 2, true)
+      const cap = maxEntitiesAllowed()
+      if (entities.length >= cap) {
+        const victim = entities.find(e => e !== grabbedEntity && e.stuffedCount === 0) || entities.find(e => e !== grabbedEntity) || entities[0]
+        const idx = entities.indexOf(victim)
+        const spot = pickOpenTableSpot()
+        const ent = createEntity(nextType, spot.x, true, spot.floorOffset)
+        entities.splice(idx, 1)
         entities.push(ent)
         playPlace(ent.item.material)
-      } else if (entities.length === 1 && entities[0].damage === 0 && entities[0].stuffedCount === 0 && !entities[0].inAir) {
-        const ent = createEntity(nextType, W / 2, true)
-        entities[0] = ent
-        playPlace(ent.item.material)
       } else {
-        if (entities.length >= maxEntitiesAllowed()) {
-          const victim = entities.find(e => e !== grabbedEntity && e.stuffedCount === 0) || entities.find(e => e !== grabbedEntity) || entities[0]
-          const idx = entities.indexOf(victim)
-          const ent = createEntity(nextType, victim.cx, true)
-          entities[idx] = ent
-          playPlace(ent.item.material)
-        } else {
-          const ent = createEntity(nextType, pickOpenTableX(), true)
-          entities.push(ent)
-          playPlace(ent.item.material)
-        }
+        const spot = entities.length === 0 ? { x: W / 2, floorOffset: 0 } : pickOpenTableSpot()
+        const ent = createEntity(nextType, spot.x, true, spot.floorOffset)
+        entities.push(ent)
+        playPlace(ent.item.material)
       }
       guideShowAfter = performance.now() + (totalSmashedHere === 0 ? 150 : 1100)
       ensureLoop()
@@ -2248,38 +2788,43 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       if (entities.length >= cap) {
         const victim = entities.find(e => e !== grabbedEntity && e.stuffedCount === 0) || entities.find(e => e !== grabbedEntity) || entities[0]
         const idx = entities.indexOf(victim)
-        const ent = createEntity(nextType, victim.cx, true)
+        const spot = pickOpenTableSpot()
+        const ent = createEntity(nextType, spot.x, true, spot.floorOffset)
         entities.splice(idx, 1)
         entities.push(ent)
         playPlace(ent.item.material)
       } else {
-        const x = entities.length === 0 ? W / 2 : pickOpenTableX()
-        const ent = createEntity(nextType, x, true)
+        const spot = entities.length === 0 ? { x: W / 2, floorOffset: 0 } : pickOpenTableSpot()
+        const ent = createEntity(nextType, spot.x, true, spot.floorOffset)
         entities.push(ent)
         playPlace(ent.item.material)
       }
       ensureLoop()
     },
-    // Cascade a full row of fragile treasures onto the table at once ("摆满一桌 / 还堵着再来一排")!
-    fillTableFeast(startType = 0, targetCount = 6) {
-      const cap = Math.min(maxEntitiesAllowed(), targetCount)
+    // Always ADD up to 6 MORE fragile treasures onto the table so clicking ×6 keeps piling them up!
+    fillTableFeast(startType = 0, addCount = 6) {
+      const cap = maxEntitiesAllowed()
+      const targetTotal = Math.min(cap, entities.length + addCount)
       let added = 0
-      while (entities.length < cap) {
+      while (entities.length < targetTotal) {
         const tIdx = (startType + entities.length) % ITEMS.length
-        const x = entities.length === 0 ? W / 2 : pickOpenTableX()
-        const ent = createEntity(tIdx, x, true)
+        const spot = entities.length === 0 ? { x: W / 2, floorOffset: 0 } : pickOpenTableSpot()
+        const ent = createEntity(tIdx, spot.x, true, spot.floorOffset)
         ent.spawnScale = Math.max(0.18, 0.42 - added * 0.04)
         entities.push(ent)
         added++
       }
-      // If table was already full, add 1 more fresh cycled piece so rapid clicking always responds!
+      // If already at the full 28-piece cap, cycle in 3 fresh pieces at new spots so rapid clicking still responds!
       if (added === 0) {
-        const tIdx = (startType + 1) % ITEMS.length
-        const victim = entities.find(e => e !== grabbedEntity && e.stuffedCount === 0) || entities[0]
-        const idx = entities.indexOf(victim)
-        const ent = createEntity(tIdx, victim.cx, true)
-        entities.splice(idx, 1)
-        entities.push(ent)
+        for (let k = 0; k < 3; k++) {
+          const tIdx = (startType + k + 1) % ITEMS.length
+          const victim = entities.find(e => e !== grabbedEntity && e.stuffedCount === 0) || entities[0]
+          const idx = entities.indexOf(victim)
+          const spot = pickOpenTableSpot()
+          const ent = createEntity(tIdx, spot.x, true, spot.floorOffset)
+          entities.splice(idx, 1)
+          entities.push(ent)
+        }
       }
       // Immediately cue the animated horizontal sweep comet across the freshly placed row!
       guideShowAfter = performance.now() + 260
@@ -2291,19 +2836,22 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       grabbedEntity = null
       holdingStill = false
       chargeLevel = 0
+      sweepingClear = false
+      sweepProgress = 0
       activeShards.length = 0
       latexShreds.length = 0
+      clearRubbleLayer()
       entities.length = 0
       const list = Array.isArray(types) ? types : [types]
       const count = Math.min(maxEntitiesAllowed(), list.length)
       if (count === 1) {
-        entities.push(createEntity(list[0], W / 2, true))
+        entities.push(createEntity(list[0], W / 2, true, 0))
       } else if (count > 1) {
         const margin = Math.max(48, HALF_W + 10)
         const span = Math.max(40, W - margin * 2)
         for (let i = 0; i < count; i++) {
           const x = margin + (i / (count - 1)) * span
-          const ent = createEntity(list[i], x, true)
+          const ent = createEntity(list[i], x, true, 0)
           ent.spawnScale = Math.max(0.24, 0.48 - i * 0.04)
           entities.push(ent)
         }
@@ -2317,6 +2865,7 @@ export function createBreakageStage(canvas, { type: initialType = 0, disableGuid
       sweepProgress = 0
       ensureLoop()
       setTimeout(() => {
+        clearRubbleLayer()
         if (!destroyed && onDone) onDone()
       }, reduce ? 120 : 420)
     },

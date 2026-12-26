@@ -11,12 +11,29 @@ export const DIMENSIONS = [
 ]
 
 const EMOTION_RULES = [
-  { dim: 'exhaustion', w: 2, re: /心累|好累|太累|累死|疲惫|撑不住|扛不住|崩溃|破防|失眠|睡不着|熬夜|凌晨|麻了|躺平|摆烂|没力气|耗尽|头疼|窒息|困死|tired|exhausted|drained|insomnia|burnout|overwhelmed/gi },
-  { dim: 'anger', w: 2, re: /烦死|好烦|烦透|心烦|凭什么|不公平|双标|气死|火大|生气|暴躁|窝火|憋屈|离谱|扯淡|奇葩|无语|服了|傻[逼比bB×xX]|妈的|卧槽|滚|恶心|混蛋|凶死|angry|furious|annoying|unfair|wtf|bullshit|fed up/gi },
-  { dim: 'work', w: 2, re: /背锅|甩锅|加班|周报|日报|调休|996|007|开会|对齐|画饼|大饼|老板|领导|主管|经理|总监|\*总|甲方|客户|同事|辞职|裸辞|罢工|上班|绩效|KPI|OKR|工资|降薪|裁员|方案|需求|PPT|boss|meeting|overtime|work|deadline|quit/gi },
-  { dim: 'anxiety', w: 2, re: /焦虑|心慌|慌张|紧绷|担心|害怕|万一|完蛋|来不及|迷茫|未来|压力|房租|房贷|没钱|穷|账单|胡思乱想|内耗|论文|考试|挂了|挂科|面试|毕设|DDL|anxious|worried|panic|stress|broke|overthinking/gi },
-  { dim: 'grievance', w: 2, re: /委屈|心酸|鼻酸|想哭|哭了|掉泪|孤独|孤单|没人懂|一个人|失望|心寒|被忽视|算了吧|前任|分手|吵架|冷战|原生家庭|lonely|alone|cry|tears|hurt|disappointed|breakup/gi },
-  { dim: 'selfDoubt', w: 2, re: /没用|废物|差劲|糟糕|蠢|搞砸|做错|失误|后悔|自责|愧疚|讨好|敏感|不够好|失败|useless|regret|guilt|insecure|messed up/gi }
+  // 1. 疲惫过载 (Exhaustion / Burnout / Late-night emo)
+  { dim: 'exhaustion', w: 2.6, re: /心累|好累|太累|累死|累麻|疲惫|疲劳|撑不住|扛不住|顶不住|崩溃|破防|失眠|睡不着|熬夜|凌晨|半夜|通宵|麻了|麻木|躺平|摆烂|没力气|没电|耗尽|掏空|倦怠|头疼|头痛|窒息|困死|起不来|不想动|动不了|透支|提不起劲|没精神|生无可恋|emo|tired|exhausted|drained|insomnia|burnout|overwhelmed|numb|burnt out/gi },
+  { dim: 'exhaustion', w: 1.4, re: /好倦|没劲|累了|倦了|放空|发呆|浑身疼|颈椎|腰疼|睁不开眼|太困|睡不够|早八|通勤|挤地铁|sleepy|fatigue/gi },
+
+  // 2. 烦躁火大 (Anger / Frustration / Daily Rage)
+  { dim: 'anger', w: 2.6, re: /烦死|好烦|烦透|心烦|凭什么|不公平|双标|气死|气炸|火大|生气|暴躁|窝火|憋屈|离谱|扯淡|奇葩|无语|服了|傻[逼比bB×xX]|妈的|卧槽|我靠|滚|恶心|混蛋|有病|神经病|凶死|受够|忍不了|掀桌|想骂人|道德绑架|阴阳怪气|冷暴力|挑刺|针对|敷衍|推诿|耍我|angry|furious|pissed|annoying|unfair|wtf|bullshit|fed up|sick of|toxic/gi },
+  { dim: 'anger', w: 1.5, re: /堵车|插队|放鸽子|吵死|噪音|装修|洒了|卡死|闪退|断网|态度差|甩脸色|摆臭脸|已读不回|不回消息|催命|催死|啰嗦|管太多|破事|烂人|糟心|烦人|讨厌|烦死了|气死了/gi },
+
+  // 3. 职场内耗 (Work / Boss / Corporate Burnout)
+  { dim: 'work', w: 2.6, re: /背锅|甩锅|加班|周报|日报|月报|调休|996|007|开会|对齐|复盘|赋能|抓手|拉通|画饼|大饼|老板|领导|主管|经理|总监|\*总|\*经理|\*主管|甲方|客户|同事|辞职|裸辞|罢工|上班|绩效|KPI|OKR|考勤|打卡|工资|降薪|裁员|优化|内卷|改方案|改需求|改PPT|方案|需求|PPT|汇报|述职|职场|公司|工位|boss|meeting|overtime|work|deadline|quit|layoff|coworker|client|salary/gi },
+  { dim: 'work', w: 1.5, re: /项目|上线|排期|联调|提测|发版|修bug|写代码|写文档|改稿|审稿|返工|催进度|赶进度|下班|年终奖|试用期|转正|实习|兼职|打工|牛马/gi },
+
+  // 4. 紧绷焦虑 (Anxiety / Pressure / Money / Study / Future)
+  { dim: 'anxiety', w: 2.6, re: /焦虑|心慌|慌张|紧绷|紧张|担心|担忧|害怕|恐惧|万一|完蛋|来不及|赶不上|迷茫|前途|未来|压力|亚历山大|房租|房贷|车贷|信用卡|花呗|还债|没钱|缺钱|好穷|账单|胡思乱想|内耗|精神内耗|论文|开题|答辩|查重|考试|考研|考公|挂了|挂科|面试|求职|找工作|投简历|秋招|春招|毕设|DDL|体检|催婚|相亲|失控|anxious|worried|panic|stress|broke|overthinking|nervous|scared|debt|rent|exam|interview/gi },
+  { dim: 'anxiety', w: 1.5, re: /怎么办|来不及了|赶不完|写不完|改不完|没着落|不确定|拖延|截止|倒计时|存款|花钱|物价|通胀|年龄|年纪|生病|医院|发烧|科目[一二三四1234]|延毕|绩点|GPA/gi },
+
+  // 5. 委屈心酸 (Grievance / Hurt / Loneliness / Relationships / Family)
+  { dim: 'grievance', w: 2.6, re: /委屈|心酸|鼻酸|想哭|哭了|大哭|掉泪|流泪|眼泪|孤独|孤单|寂寞|没人懂|没人管|没人疼|没人理解|一个人|失望|心寒|心凉|心碎|难过|伤心|难受|被忽视|被误解|不被理解|算了吧|前任|分手|失恋|吵架|冷战|拉黑|删除|单恋|暗恋|原生家庭|偏心|不被爱|lonely|alone|cry|tears|hurt|disappointed|breakup|heartbroken|sad|ignored|misunderstood/gi },
+  { dim: 'grievance', w: 1.5, re: /父母|爸妈|家里|对象|男友|女友|老公|老婆|闺蜜|朋友|室友|白干|白费|不值得|寒心|敷衍我|不在乎|无所谓|忽略|孤立|排挤|想家/gi },
+
+  // 6. 自我苛责 (Self-Doubt / Guilt / Regret / Imposter)
+  { dim: 'selfDoubt', w: 2.6, re: /没用|废物|垃圾|差劲|糟糕|太蠢|好蠢|笨死|搞砸|做错|失误|后悔|懊悔|自责|愧疚|内疚|讨好|敏感|玻璃心|不够好|配不上|不配|失败|挫败|自卑|社恐|我好菜|太菜|不争气|恨自己|讨厌自己|对不起|连累|拖后腿|useless|regret|guilt|insecure|messed up|failure|worthless|stupid|hate myself|imposter/gi },
+  { dim: 'selfDoubt', w: 1.5, re: /做不到|不行|没出息|没救|太弱|笨手笨脚|记性差|又忘了|又迟到|控制不住|管不住自己|自制力|白活|虚度/gi }
 ]
 
 // Strict single-character Chinese surnames for title/name mosaic masking (excludes common adjectives like 老/大/小/高/白/黄 where ambiguous unless paired with title)
@@ -131,7 +148,7 @@ function guessWordDim(word) {
     rule.re.lastIndex = 0
     if (rule.re.test(word)) return rule.dim
   }
-  return 'exhaustion'
+  return null
 }
 
 /**
@@ -174,12 +191,23 @@ export function analyzeRants(rants, beforeWeight = 4) {
     // Score emotional dimensions on redacted line
     const masked = redactPrivacy(rawLine)
 
+    let lineMatched = false
     for (const rule of EMOTION_RULES) {
       rule.re.lastIndex = 0
       const m = masked.match(rule.re)
       if (m && m.length) {
         dimScores[rule.dim] += rule.w * Math.min(3, m.length)
+        lineMatched = true
       }
+    }
+
+    // Punctuation intensity cues: repeated "!!" / "！？" signals acute frustration; "..." / "。。。" signals exhaustion/grievance
+    if (/[!！]{2,}|[?？][!！]|[!！][?？]/.test(rawLine)) {
+      dimScores.anger += lineMatched ? 1.2 : 1.8
+    }
+    if (/[…]{1,}|\.{3,}|。{2,}/.test(rawLine) && !dimScores.anger) {
+      dimScores.exhaustion += 0.9
+      dimScores.grievance += 0.7
     }
 
     // Preserve masked title/person tokens ("*总", "*经理", "老*", "小*", "姓*")
@@ -323,13 +351,23 @@ export function summarizeRecords(records, en = false) {
     else hours[3]++
 
     const boost = 0.8 + b * 0.18
+    const hasExactDimScores = r.dimScores && typeof r.dimScores === 'object'
+
+    if (hasExactDimScores) {
+      for (const d of DIMENSIONS) {
+        const sc = Number(r.dimScores[d.id]) || 0
+        if (sc > 0) dimTotals[d.id] += sc * boost
+      }
+    }
 
     if (Array.isArray(r.words) && r.words.length) {
       for (const w of r.words) {
         if (!w || !w.zh || LEGACY_FAKE_WORDS.has(w.zh)) continue
-        const dim = w.dim || 'exhaustion'
+        const dim = w.dim || null
         const val = (Number(w.score) || 2) * boost
-        if (dimTotals[dim] !== undefined) dimTotals[dim] += val
+        if (!hasExactDimScores && dim && dimTotals[dim] !== undefined) {
+          dimTotals[dim] += val
+        }
         const cur = rawWordMap.get(w.zh) || { zh: w.zh, en: w.en || w.zh, dim, value: 0, kind: 'raw' }
         cur.value += val
         rawWordMap.set(w.zh, cur)
@@ -338,9 +376,9 @@ export function summarizeRecords(records, en = false) {
       // Graceful migration for legacy entries if no new real-word entries exist yet (still stripping fake ambient tags!)
       for (const tg of r.tags) {
         if (!tg || !tg.zh || LEGACY_FAKE_WORDS.has(tg.zh)) continue
-        const dim = tg.dim || 'exhaustion'
+        const dim = tg.dim || null
         const val = (Number(tg.score) || 1.5) * boost
-        if (dimTotals[dim] !== undefined) dimTotals[dim] += val
+        if (!hasExactDimScores && dim && dimTotals[dim] !== undefined) dimTotals[dim] += val
         const label = `#${tg.zh.replace(/^#/, '')}`
         const cur = emotionTagMap.get(label) || {
           zh: label,
@@ -357,9 +395,9 @@ export function summarizeRecords(records, en = false) {
     if (Array.isArray(r.emotions)) {
       for (const em of r.emotions) {
         if (!em || !em.zh) continue
-        const dim = em.dim || 'exhaustion'
+        const dim = em.dim || null
         const val = (Number(em.score) || 1) * 0.75
-        if (dimTotals[dim] !== undefined) dimTotals[dim] += val * 1.4
+        if (!hasExactDimScores && dim && dimTotals[dim] !== undefined) dimTotals[dim] += val * 1.4
         const cur = emotionTagMap.get(em.zh) || {
           zh: em.zh,
           en: em.en || em.zh,

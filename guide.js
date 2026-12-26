@@ -1,8 +1,8 @@
 // Interactive "Play-to-Learn" Gameplay Introduction Page for Breakage.
 // Every card is a live, touchable mini-toy using the real physics, acoustics, and NLP engines.
-import { ITEMS, paintItem, getShardTemplate, createBreakageStage } from './pottery.js?v=3'
-import { playGulp, playShatter, playPlace } from './sound.js?v=3'
-import { redactPrivacy, analyzeRants } from './insights.js?v=3'
+import { ITEMS, paintItem, getShardTemplate, createBreakageStage } from './pottery.js?v=10'
+import { playGulp, playShatter, playPlace } from './sound.js?v=10'
+import { redactPrivacy, analyzeRants } from './insights.js?v=10'
 
 const $ = (s, root = document) => root.querySelector(s)
 const $$ = (s, root = document) => [...root.querySelectorAll(s)]
@@ -179,20 +179,34 @@ export function mountGuide(container, { en = false, onStartStudio }) {
     bc.drawImage(pot, -200, -202, 400, 400)
     bc.restore()
 
-    // Sealed label pill on vessel belly
+    // Thermal paper specimen tag on vessel belly
     if (bSealed) {
       bc.save()
-      bc.font = '600 11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
+      bc.translate(130, 74)
+      bc.rotate(-0.04)
+      bc.font = '600 10.5px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif'
       const label = bSealed.length > 10 ? bSealed.slice(0, 10) + '…' : bSealed
-      const tw = bc.measureText(label).width + 18
-      bc.fillStyle = bHasRant ? 'rgba(28, 32, 29, 0.84)' : 'rgba(28, 32, 29, 0.42)'
+      const tw = Math.max(72, bc.measureText(label).width + 20)
+      const th = 28
+      bc.fillStyle = 'rgba(20, 24, 21, 0.14)'
       bc.beginPath()
-      bc.roundRect(130 - tw / 2, 62, tw, 20, 10)
+      bc.roundRect(-tw / 2 + 1, -th / 2 + 2, tw, th, 2.5)
       bc.fill()
-      bc.fillStyle = '#faf8f3'
+      bc.fillStyle = bHasRant ? '#fafaf6' : 'rgba(250, 250, 246, 0.78)'
+      bc.strokeStyle = 'rgba(26, 29, 27, 0.24)'
+      bc.lineWidth = 1
+      bc.beginPath()
+      bc.roundRect(-tw / 2, -th / 2, tw, th, 2.5)
+      bc.fill()
+      bc.stroke()
+      if (bHasRant) {
+        bc.fillStyle = '#e84a27'
+        bc.fillRect(-tw / 2 + 3.5, -th / 2 + 3.5, 2.5, 2.5)
+      }
+      bc.fillStyle = bHasRant ? '#1a1d1b' : '#555b56'
       bc.textAlign = 'center'
       bc.textBaseline = 'middle'
-      bc.fillText(label, 130, 72)
+      bc.fillText(label, 0, -1)
       bc.restore()
     }
 

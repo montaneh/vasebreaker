@@ -3,36 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, viewport-fit=cover">
-<meta name="theme-color" content="#f5f2eb">
+<meta name="theme-color" content="#eaeae6">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Breakage">
-<meta name="description" content="Pour unspoken rants into fragile objects and smash them to pieces.">
+<meta name="description" content="Pour unspoken rants, rage, emo thoughts, and secrets into fragile objects and smash them to pieces.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>Breakage</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header class="topbar">
   <button id="home" class="brand" type="button">
-    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M9.2 3.5h5.6l-.8 3.2c2.7 1.8 4.3 4.6 4.3 7.9 0 3.2-2 5.9-4.6 5.9h-3.4c-2.6 0-4.6-2.7-4.6-5.9 0-3.3 1.6-6.1 4.3-7.9l-.8-3.2Z"/>
       <path class="brand-crack" d="M12.9 8.6 10.7 12.8l2.1 2-1.6 4.1"/>
     </svg>
-    <span>Breakage</span>
+    <span class="brand-name">BREAKAGE</span>
   </button>
+
   <nav class="nav-actions">
-    <button id="mute" class="nav-btn nav-icon" type="button"></button>
-    <button id="guide" class="nav-btn" type="button"></button>
+    <button id="auth-btn" class="nav-btn auth-pill" type="button" aria-haspopup="dialog">
+      <span id="auth-led" class="led-dot" aria-hidden="true"></span>
+      <span id="privacy-text">访客</span>
+    </button>
     <button id="logs" class="nav-btn" type="button"></button>
-    <button id="lang" class="nav-btn" type="button"></button>
+    <button id="guide" class="nav-btn" type="button"></button>
+    <button id="mute" class="nav-btn nav-icon" type="button"></button>
+    <button id="lang" class="nav-btn nav-mono" type="button"></button>
   </nav>
 </header>
 <main id="app"></main>
-<script type="module" src="app.js?v=3"></script>
+<div id="vault-modal" class="vault-modal" hidden role="dialog" aria-modal="true" aria-labelledby="vault-title"></div>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

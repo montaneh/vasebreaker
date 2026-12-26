@@ -1,18 +1,21 @@
-import { ITEMS, createBreakageStage } from './pottery.js?v=3'
-import { isMuted, toggleMute, playGulp, playExhale } from './sound.js?v=3'
+import { ITEMS, createBreakageStage } from './pottery.js?v=10'
+import { isMuted, toggleMute, playGulp, playExhale } from './sound.js?v=10'
 import {
   analyzeRants,
   inferBeforeWeight,
   summarizeRecords,
   renderWordCloudPoster
-} from './insights.js?v=3'
-import { mountGuide } from './guide.js?v=3'
+} from './insights.js?v=10'
+import { mountGuide } from './guide.js?v=10'
 
 const $ = (s, root = document) => root.querySelector(s)
 const $$ = (s, root = document) => [...root.querySelectorAll(s)]
 const main = $('#app')
-const STORAGE_KEY = 'breakage.logs.v1'
-const LEGACY_KEY = 'vasebreaker.logs.v1'
+const vaultModal = $('#vault-modal')
+
+const AUTH_KEY = 'breakage.auth.v1'
+const VAULT_PREFIX = 'breakage.vault.'
+const LEGACY_KEYS = ['breakage.logs.v1', 'vasebreaker.logs.v1']
 
 const initialParams = new URLSearchParams(location.search)
 let en = (initialParams.get('lang') || navigator.language || '').startsWith('en')
@@ -21,34 +24,136 @@ const t = (zh, eng) => (en ? eng : zh)
 let view = initialParams.get('view') === 'guide' ? 'guide' : 'studio'
 let type = 0
 let rants = []
-let smashedRants = [] // Rants inside vessels that have actually been shattered!
+let smashedRants = []
 let smashedInSession = 0
-let stillMadEscalations = 0
 let peakPower = 0
-let liveSessionId = 0 // Auto-persisted record ID so words enter the cloud the instant a vessel shatters!
+let liveSessionId = 0
 let posterTheme = 'dark'
 let stageCtrl = null
 let guideCleanup = null
 let clearCardTimer = 0
 let finishing = false
+
+// Auth & Storage Model:
+// - Guest (currentUser === null): NEVER persists to localStorage. Holds ONLY the single latest session in memory.
+// - Signed-in (currentUser = { id, name }): Persists every release session locally under its isolated vault key.
+let currentUser = null
 let records = []
 
-function load() {
+const PROMPTS_ZH = [
+  '写下不想说出口的烦心事、气话或秘密，回车装瓶…',
+  '把委屈、压力或深夜 emo 塞进瓶里，再亲手砸碎…',
+  '未登录不留历史 · 写完回车装瓶，直接摔碎…'
+]
+const PROMPTS_EN = [
+  'Drop unspoken rants, rage, or secrets — Enter to seal…',
+  'Seal stress or 3am thoughts inside, then smash it…',
+  'Zero history for guests · Enter to seal, drag to smash…'
+]
+
+function slugifyUserId(name) {
+  const clean = name.trim().toLowerCase()
+  let hash = 2166136261
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return `u${(hash >>> 0).toString(36)}`
+}
+
+function vaultKeyFor(user) {
+  return `${VAULT_PREFIX}${user.id}.v1`
+}
+
+function loadAuth() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY) || '[]'
-    records = JSON.parse(raw)
-    if (!Array.isArray(records)) records = []
+    const raw = localStorage.getItem(AUTH_KEY)
+    if (!raw) {
+      currentUser = null
+      return
+    }
+    const parsed = JSON.parse(raw)
+    if (parsed && parsed.id && parsed.name) {
+      currentUser = { id: String(parsed.id), name: String(parsed.name) }
+    } else {
+      currentUser = null
+    }
+  } catch {
+    currentUser = null
+  }
+}
+
+function loadRecords() {
+  if (!currentUser) {
+    records = records.slice(0, 1)
+    return
+  }
+  try {
+    const raw = localStorage.getItem(vaultKeyFor(currentUser)) || '[]'
+    const parsed = JSON.parse(raw)
+    records = Array.isArray(parsed) ? parsed : []
   } catch {
     records = []
   }
 }
-load()
 
-function save() {
+function saveRecords() {
+  if (!currentUser) {
+    records = records.slice(0, 1)
+    return
+  }
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(records))
+    localStorage.setItem(vaultKeyFor(currentUser), JSON.stringify(records))
   } catch {}
 }
+
+function signInLocalVault(rawName) {
+  const name = rawName.trim().slice(0, 24)
+  if (!name) return false
+  const guestSnapshot = !currentUser && records.length ? { ...records[0] } : null
+  currentUser = { id: slugifyUserId(name), name }
+  try {
+    localStorage.setItem(AUTH_KEY, JSON.stringify(currentUser))
+  } catch {}
+
+  loadRecords()
+  if (guestSnapshot && !records.some(r => r.sid && r.sid === guestSnapshot.sid)) {
+    records.unshift(guestSnapshot)
+    saveRecords()
+  }
+  updateHeader()
+  return true
+}
+
+function signOutLocalVault() {
+  currentUser = null
+  try {
+    localStorage.removeItem(AUTH_KEY)
+  } catch {}
+  records = []
+  resetLiveSessionState()
+  updateHeader()
+}
+
+function shredAllRecords() {
+  if (currentUser) {
+    try {
+      localStorage.removeItem(vaultKeyFor(currentUser))
+    } catch {}
+  }
+  for (const k of LEGACY_KEYS) {
+    try {
+      localStorage.removeItem(k)
+    } catch {}
+  }
+  records = []
+  resetLiveSessionState()
+  playExhale()
+  updateHeader()
+}
+
+loadAuth()
+loadRecords()
 
 function clearPendingTimers() {
   if (clearCardTimer) {
@@ -70,16 +175,14 @@ function destroyStage() {
   }
 }
 
-// Upsert the live session into localStorage immediately whenever a vessel shatters,
-// so clicking "轨迹" right away ALWAYS shows your newly shattered words!
 function syncLiveSessionRecord(afterOverride = null) {
   if (smashedInSession <= 0 && !smashedRants.length && afterOverride === null) return
-  load()
+  if (currentUser) loadRecords()
 
   const sourceRants = smashedRants.length ? smashedRants : rants
   const count = Math.max(1, smashedInSession)
-  const beforeVal = Math.min(5, inferBeforeWeight(sourceRants, count) + (stillMadEscalations > 0 ? 1 : 0))
-  const { words, emotions } = analyzeRants(sourceRants, beforeVal)
+  const beforeVal = Math.min(5, inferBeforeWeight(sourceRants, count))
+  const { words, emotions, dimScores } = analyzeRants(sourceRants, beforeVal)
 
   if (!liveSessionId) liveSessionId = Date.now()
 
@@ -94,15 +197,18 @@ function syncLiveSessionRecord(afterOverride = null) {
     before: beforeVal,
     after: afterOverride !== null ? afterOverride : prevAfter,
     words,
-    emotions
+    emotions,
+    dimScores
   }
 
-  if (existingIdx >= 0) {
+  if (!currentUser) {
+    records = [entry]
+  } else if (existingIdx >= 0) {
     records[existingIdx] = entry
   } else {
     records.unshift(entry)
   }
-  save()
+  saveRecords()
   updateHeader()
 }
 
@@ -110,7 +216,6 @@ function resetLiveSessionState() {
   rants = []
   smashedRants = []
   smashedInSession = 0
-  stillMadEscalations = 0
   peakPower = 0
   liveSessionId = 0
 }
@@ -120,12 +225,26 @@ function updateMuteUI() {
   const m = isMuted()
   btn.ariaLabel = m ? t('开启声音', 'Unmute') : t('静音', 'Mute')
   btn.innerHTML = m
-    ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/></svg>'
-    : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.8 5.5a9.5 9.5 0 0 1 0 13"/></svg>'
+    ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/></svg>'
+    : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.8 5.5a9.5 9.5 0 0 1 0 13"/></svg>'
 }
 
 function updateHeader() {
   document.documentElement.lang = en ? 'en' : 'zh-CN'
+
+  const authLed = $('#auth-led')
+  const privacyText = $('#privacy-text')
+  const authBtn = $('#auth-btn')
+  if (currentUser) {
+    if (authLed) authLed.classList.add('is-logged-in')
+    if (privacyText) privacyText.textContent = currentUser.name
+    if (authBtn) authBtn.title = t('已登录本地档案 · 点击管理或销毁', 'Local vault active · click to manage')
+  } else {
+    if (authLed) authLed.classList.remove('is-logged-in')
+    if (privacyText) privacyText.textContent = t('访客 · 登录', 'Guest')
+    if (authBtn) authBtn.title = t('未登录仅留本次 · 点击登录追踪情绪轨迹', 'Guest keeps 1 session · click to sign in')
+  }
+
   $('#lang').textContent = t('EN', '中')
   $('#lang').ariaLabel = t('English', '中文')
   updateMuteUI()
@@ -144,6 +263,117 @@ function updateHeader() {
   }
 }
 
+function closeVaultModal() {
+  vaultModal.hidden = true
+  vaultModal.innerHTML = ''
+}
+
+function openVaultModal() {
+  const hasGuestRecord = !currentUser && records.length > 0
+  vaultModal.hidden = false
+  vaultModal.innerHTML = `
+    <div class="vault-backdrop" data-close-modal="1"></div>
+    <div class="vault-card">
+      <div class="vault-head">
+        <div>
+          <p class="panel-kicker">${currentUser ? 'LOCAL VAULT' : 'PRIVATE TREEHOLE'}</p>
+          <h2 id="vault-title">${currentUser ? currentUser.name : t('登录本地档案，追踪情绪轨迹', 'Sign in to track your trajectory')}</h2>
+        </div>
+        <button class="vault-close" type="button" data-close-modal="1" aria-label="${t('关闭', 'Close')}">×</button>
+      </div>
+
+      ${
+        currentUser
+          ? `
+        <div class="vault-status-box">
+          <div class="vault-stat-line">
+            <span>${t('已保存释放记录', 'Saved sessions')}</span>
+            <strong>${records.length} ${t('次', 'sessions')}</strong>
+          </div>
+          <p class="vault-desc">${t('原话砸碎即焚，仅在本机浏览器保留脱敏关键词与情绪轨迹，不上传任何服务器。', 'Raw words vanish on shatter. Only masked trends stay in this browser.')}</p>
+        </div>
+        <div class="vault-actions">
+          <button id="vault-logout" class="mech-key key-neutral" type="button">${t('退出访客模式', 'Sign Out')}</button>
+          <button id="vault-shred" class="mech-key key-outline" type="button">${t('销毁全部记录', 'Shred All')}</button>
+        </div>`
+          : `
+        <div class="vault-compare">
+          <div class="vault-mode">
+            <strong>${t('访客（当前）', 'Guest')}</strong>
+            <span>${t('不存历史，仅保留本次，刷新即消失。', 'Zero history · single session only.')}</span>
+          </div>
+          <div class="vault-mode is-accent">
+            <strong>${t('本地登录', 'Local Vault')}</strong>
+            <span>${t('保存每次释放，追踪词云与情绪曲线。', 'Save every session & track trends.')}</span>
+          </div>
+        </div>
+        <form id="vault-form" class="vault-form">
+          <div class="vent-slot">
+            <input
+              id="vault-name"
+              class="vent-input"
+              type="text"
+              maxlength="24"
+              autocomplete="off"
+              placeholder="${t('输入专属代号（无需邮箱密码）…', 'Enter any private handle…')}"
+            >
+          </div>
+          <button class="mech-key key-vermilion" type="submit">${t('登录 ↵', 'Enter ↵')}</button>
+        </form>
+        <p class="vault-note">${
+          hasGuestRecord
+            ? t('本次刚完成的释放将自动同步到你的档案。', 'Your current guest release will carry over.')
+            : t('100% 仅保存在本机浏览器，随时可一键销毁。', '100% local in this browser · shreddable anytime.')
+        }</p>`
+      }
+    </div>`
+
+  $$('[data-close-modal]', vaultModal).forEach(el => {
+    el.onclick = closeVaultModal
+  })
+
+  if (currentUser) {
+    $('#vault-logout', vaultModal).onclick = () => {
+      signOutLocalVault()
+      closeVaultModal()
+      if (view === 'trace') render('trace')
+    }
+
+    const shredBtn = $('#vault-shred', vaultModal)
+    let armed = false
+    let armTimer = 0
+    shredBtn.onclick = () => {
+      if (!armed) {
+        armed = true
+        shredBtn.textContent = t('再点一次确认销毁', 'Click again to shred')
+        shredBtn.classList.add('is-armed')
+        armTimer = window.setTimeout(() => {
+          armed = false
+          shredBtn.textContent = t('销毁全部记录', 'Shred All')
+          shredBtn.classList.remove('is-armed')
+        }, 3000)
+        return
+      }
+      clearTimeout(armTimer)
+      shredAllRecords()
+      closeVaultModal()
+      if (view === 'trace') render('trace')
+    }
+  } else {
+    const input = $('#vault-name', vaultModal)
+    input.focus()
+    $('#vault-form', vaultModal).onsubmit = e => {
+      e.preventDefault()
+      if (signInLocalVault(input.value)) {
+        closeVaultModal()
+        if (view === 'trace') render('trace')
+      } else {
+        input.focus()
+      }
+    }
+  }
+}
+
 function flyWispToPoint(text, sourceEl, [mx, my], onArrive) {
   if (!sourceEl || matchMedia('(prefers-reduced-motion: reduce)').matches) {
     if (onArrive) onArrive()
@@ -158,8 +388,8 @@ function flyWispToPoint(text, sourceEl, [mx, my], onArrive) {
   wisp.textContent = text.length > 16 ? text.slice(0, 16) + '…' : text
   document.body.append(wisp)
 
-  const midX = (sx + mx) * 0.5 + (Math.random() - 0.5) * 32
-  const midY = Math.min(sy, my) - 34
+  const midX = (sx + mx) * 0.5 + (Math.random() - 0.5) * 24
+  const midY = Math.min(sy, my) - 30
 
   const anim = wisp.animate(
     [
@@ -167,7 +397,7 @@ function flyWispToPoint(text, sourceEl, [mx, my], onArrive) {
       { transform: `translate(${midX - 36}px, ${midY}px) scale(0.76)`, opacity: 0.92, offset: 0.55 },
       { transform: `translate(${mx - 24}px, ${my - 6}px) scale(0.22)`, opacity: 0.1 }
     ],
-    { duration: 280, easing: 'cubic-bezier(0.22, 0.85, 0.25, 1)' }
+    { duration: 260, easing: 'cubic-bezier(0.22, 0.85, 0.25, 1)' }
   )
   anim.onfinish = () => {
     wisp.remove()
@@ -197,55 +427,83 @@ function render(nextView) {
 }
 
 function renderStudio() {
+  const promptText = (en ? PROMPTS_EN : PROMPTS_ZH)[0]
+
   main.innerHTML = `
     <div class="studio">
-      <div class="stage-wrap">
-        <div id="shelf" class="object-shelf" role="group" aria-label="${t('选择易碎品', 'Choose fragile object')}">
-          ${ITEMS.map(
-            (it, i) => `
-            <button
-              class="obj-btn"
-              type="button"
-              title="${en ? it.en : it.zh}"
-              aria-label="${en ? it.en : it.zh}"
-              aria-pressed="${i === type}"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">${it.icon}</svg>
-            </button>`
-          ).join('')}
-        </div>
-
-        <canvas id="stage" class="stage-canvas"></canvas>
-      </div>
-
-      <div class="dock">
-        <div id="dock-vent" class="dock-layer">
-          <div id="vent-pill" class="vent-pill">
-            <input
-              id="vent-input"
-              class="vent-input"
-              type="text"
-              maxlength="200"
-              autocomplete="off"
-              spellcheck="false"
-              placeholder="${t('输入烦心事，回车装瓶…', 'Type a rant, Enter to bottle…')}"
-            >
-            <span id="rant-count" class="count-tag" hidden></span>
-            <button id="send-rant" class="enter-btn" type="button" aria-label="${t('装瓶', 'Bottle it')}">↵</button>
+      <section class="instrument-shell" aria-label="${t('情绪释放实验舱', 'Emotional release chamber')}">
+        <div class="chassis-head" aria-hidden="true">
+          <div class="chassis-head-left">
+            <span class="speaker-grille"></span>
+            <span class="chassis-led"></span>
           </div>
-          <button id="more-btn" class="more-btn" type="button">＋ ${t('摆一排', 'Add row')}</button>
+          <span class="chassis-model">BRK-01 // IMPACT CHAMBER</span>
         </div>
 
-        <div id="dock-exhale" class="dock-layer is-hidden">
-          <div class="exhale-pill">
-            <span id="exhale-tally" class="exhale-tally"></span>
-            <span class="dock-sep" aria-hidden="true"></span>
-            <button class="exhale-btn primary" type="button" data-finish="1">${t('爽多了', 'Lighter')}</button>
-            <button class="exhale-btn" type="button" data-finish="3">${t('缓了点', 'Calmer')}</button>
-            <button id="rage-more" class="exhale-btn more" type="button">${t('再来一排', 'More')}</button>
+        <div class="chamber-frame">
+          <canvas id="stage" class="stage-canvas"></canvas>
+        </div>
+
+        <div class="control-deck">
+          <div id="dock-vent" class="dock-layer">
+            <div class="deck-input-group">
+              <div id="vent-pill" class="vent-slot">
+                <input
+                  id="vent-input"
+                  class="vent-input"
+                  type="text"
+                  maxlength="200"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="${promptText}"
+                >
+                <span id="rant-count" class="count-tag" hidden></span>
+              </div>
+              <button id="send-rant" class="mech-key key-vermilion key-trigger" type="button" title="${t('装瓶封存 (回车)', 'Seal in vessel (Enter)')}" aria-label="${t('装瓶封存', 'Seal in vessel')}">
+                <span>↵</span>
+              </button>
+            </div>
+
+            <div class="deck-sep" aria-hidden="true"></div>
+
+            <div class="deck-bank-group">
+              <div id="shelf" class="specimen-bank" role="group" aria-label="${t('选择易碎品', 'Choose fragile object')}">
+                ${ITEMS.map(
+                  (it, i) => `
+                  <button
+                    class="obj-btn mat-${it.material}"
+                    type="button"
+                    title="${en ? it.en : it.zh}"
+                    aria-label="${en ? it.en : it.zh}"
+                    aria-pressed="${i === type}"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">${it.icon}</svg>
+                    <span class="key-led" aria-hidden="true"></span>
+                  </button>`
+                ).join('')}
+              </div>
+              <button id="more-btn" class="mech-key key-neutral key-row" type="button" title="${t('摆满一排一起砸', 'Line up a row')}">
+                <span>×6</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="dock-exhale" class="dock-layer is-hidden">
+            <div class="exhale-console">
+              <div class="exhale-status">
+                <span class="exhale-led" aria-hidden="true"></span>
+                <span id="exhale-tally" class="exhale-tally"></span>
+              </div>
+              <div class="exhale-actions" role="group" aria-label="${t('打碎后情绪反馈', 'Post-smash mood feedback')}">
+                <button id="feel-relieved" class="mech-key key-vermilion" type="button">${t('痛快了', 'Relieved')}</button>
+                <button id="feel-lighter" class="mech-key key-neutral" type="button">${t('松了点', 'A Bit Lighter')}</button>
+                <button id="rage-more" class="mech-key key-outline" type="button">${t('还想再摔', 'Still Mad · More')}</button>
+                <button id="burn-now" class="mech-key key-ghost" type="button">${t('销毁本次', 'Shred')}</button>
+              </div>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
     </div>`
 
   const canvas = $('#stage', main)
@@ -257,6 +515,7 @@ function renderStudio() {
   const ventInput = $('#vent-input', main)
   const rantCount = $('#rant-count', main)
   const moreBtn = $('#more-btn', main)
+  let promptIdx = 0
 
   function showVentDock() {
     clearPendingTimers()
@@ -265,7 +524,10 @@ function renderStudio() {
   }
 
   function showExhaleDock() {
-    exhaleTally.textContent = t(`已碎 ${smashedInSession}`, `${smashedInSession} broken`)
+    exhaleTally.textContent = t(
+      `已粉碎 ${smashedInSession} 件 · 现在好点了吗？`,
+      `${smashedInSession} SHATTERED · FEELING BETTER?`
+    )
     dockVent.classList.add('is-hidden')
     dockExhale.classList.remove('is-hidden')
   }
@@ -290,6 +552,8 @@ function renderStudio() {
     showVentDock()
     rants.push(val)
     ventInput.value = ''
+    promptIdx = (promptIdx + 1) % PROMPTS_ZH.length
+    ventInput.placeholder = (en ? PROMPTS_EN : PROMPTS_ZH)[promptIdx]
     syncCountBadge()
 
     const nextType = (type + 1) % ITEMS.length
@@ -311,7 +575,7 @@ function renderStudio() {
     return true
   }
 
-  function finishAndSave(afterVal) {
+  function finishAndOpenTrace(afterScore = 1) {
     if (finishing || !stageCtrl) return
     finishing = true
     clearPendingTimers()
@@ -322,11 +586,33 @@ function renderStudio() {
       smashedRants.push(...rants)
       rants = []
     }
-    syncLiveSessionRecord(afterVal)
+    syncLiveSessionRecord(afterScore)
     resetLiveSessionState()
 
     stageCtrl.sweepRubbleClear(() => {
       render('trace')
+    })
+  }
+
+  function burnSessionWithoutTrace() {
+    if (finishing || !stageCtrl) return
+    finishing = true
+    clearPendingTimers()
+    dockExhale.classList.add('is-hidden')
+    playExhale()
+
+    if (liveSessionId) {
+      records = records.filter(r => r.sid !== liveSessionId)
+      saveRecords()
+    }
+    resetLiveSessionState()
+    syncCountBadge()
+    updateHeader()
+
+    stageCtrl.sweepRubbleClear(() => {
+      finishing = false
+      stageCtrl.resetTable([type])
+      showVentDock()
     })
   }
 
@@ -345,7 +631,6 @@ function renderStudio() {
           if (idx >= 0) rants.splice(idx, 1)
         }
       }
-      // Immediately record shattered words into local stats so clicking "轨迹" anytime shows them!
       syncLiveSessionRecord()
 
       clearPendingTimers()
@@ -379,18 +664,19 @@ function renderStudio() {
     stageCtrl.fillTableFeast(type, 6)
   }
 
+  $('#feel-relieved', main).onclick = () => finishAndOpenTrace(1)
+  $('#feel-lighter', main).onclick = () => finishAndOpenTrace(2)
+
   $('#rage-more', main).onclick = e => {
     if (e.detail) e.currentTarget.blur()
+    syncLiveSessionRecord(4)
     showVentDock()
-    stillMadEscalations++
     type = (type + 1) % ITEMS.length
     syncShelfHighlight()
     stageCtrl.fillTableFeast(type, 6)
   }
 
-  $$('[data-finish]', main).forEach(btn => {
-    btn.onclick = () => finishAndSave(Number(btn.dataset.finish))
-  })
+  $('#burn-now', main).onclick = () => burnSessionWithoutTrace()
 
   ventInput.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.isComposing) {
@@ -405,33 +691,70 @@ function renderStudio() {
 }
 
 function renderTrace() {
+  if (currentUser) loadRecords()
   const summary = summarizeRecords(records, en)
   const hiddenWords = new Set()
 
   main.innerHTML = `
     <div class="trace-view">
+      <header class="panel-header">
+        <div>
+          <p class="panel-kicker">${
+            currentUser ? `VAULT // ${currentUser.name}` : `GUEST // ${t('仅留本次', 'SINGLE SESSION')}`
+          }</p>
+          <h1>${
+            currentUser
+              ? t('你的情绪释放轨迹', 'Your emotional trajectory')
+              : t('本次释放记录（刷新即焚）', 'Current release (vanishes on reload)')
+          }</h1>
+        </div>
+        <div class="panel-header-actions">
+          ${
+            !currentUser
+              ? `<button id="trace-login" class="mech-key key-vermilion key-sm" type="button">${t('登录追踪轨迹', 'Sign In')}</button>`
+              : `<button id="trace-vault" class="mech-key key-neutral key-sm" type="button">${t('管理档案', 'Vault')}</button>`
+          }
+          ${
+            records.length
+              ? `<button id="shred-all" class="mech-key key-outline key-sm" type="button">${
+                  currentUser ? t('销毁全部', 'Shred All') : t('销毁本次', 'Shred')
+                }</button>`
+              : ''
+          }
+        </div>
+      </header>
+
+      ${
+        !currentUser
+          ? `
+        <div class="guest-banner">
+          <span>${t('当前为未登录访客模式，不会保存历史，仅展示这一次释放。登录本地代号后即可保存每一次记录并长期追踪情绪轨迹。', 'Guest mode saves zero history — only this single release is shown. Sign in locally to save every session and track your mood.')}</span>
+        </div>`
+          : ''
+      }
+
       <div class="stats-strip">
         <div class="stat-box">
-          <div class="stat-k">${t('已碎', 'Broken')}</div>
+          <div class="stat-k">${t('已粉碎', 'SHATTERED')}</div>
           <div class="stat-v">${summary.vasesSmashed}</div>
         </div>
         <div class="stat-box">
-          <div class="stat-k">${t('释压', 'Released')}</div>
+          <div class="stat-k">${t('释压指数', 'RELIEF')}</div>
           <div class="stat-v sage">${records.length ? `${summary.reliefPct}%` : '—'}</div>
         </div>
         <div class="stat-box">
-          <div class="stat-k">${t('高频时段', 'Peak')}</div>
-          <div class="stat-v">${summary.peakWindow}</div>
+          <div class="stat-k">${currentUser ? t('累计记录', 'SESSIONS') : t('高频时段', 'PEAK HOUR')}</div>
+          <div class="stat-v">${currentUser ? records.length : summary.peakWindow}</div>
         </div>
       </div>
 
       <section class="cloud-section">
         <div class="cloud-bar">
           <div class="theme-pills" role="group">
-            <button type="button" data-theme="dark" aria-pressed="${posterTheme === 'dark'}">${t('窑火', 'Dark')}</button>
-            <button type="button" data-theme="light" aria-pressed="${posterTheme === 'light'}">${t('宣纸', 'Light')}</button>
+            <button type="button" data-theme="dark" aria-pressed="${posterTheme === 'dark'}">${t('窑火暗色', 'Dark')}</button>
+            <button type="button" data-theme="light" aria-pressed="${posterTheme === 'light'}">${t('宣纸浅色', 'Light')}</button>
           </div>
-          <button id="export-png" class="save-img-btn" type="button">${t('保存分享图', 'Save PNG')}</button>
+          <button id="export-png" class="mech-key key-vermilion key-sm" type="button">${t('保存图片', 'Save PNG')}</button>
         </div>
 
         <div class="poster-frame">
@@ -439,10 +762,11 @@ function renderTrace() {
         </div>
 
         <div id="word-chips" class="word-chips"></div>
-        <p class="micro-note">${t('真实分词 + 人名号码自动打码 · 点击任意词条可隐藏', 'Real words + auto-masked names/numbers · Tap any chip to hide')}</p>
+        <p class="micro-note">${t('原话随瓶销毁 · 人名与号码自动打码 · 点击词条可隐藏', 'Raw text vanishes on shatter · Names auto-masked · Tap chip to hide')}</p>
       </section>
 
       <section class="spectrum-card">
+        <div class="section-mono-title">${t('EMOTION SPECTRUM // 情绪分布', 'EMOTION SPECTRUM')}</div>
         <div class="spec-rows">
           ${summary.spectrum
             .map(
@@ -450,10 +774,10 @@ function renderTrace() {
             <div class="spec-row">
               <span class="spec-label">${d.label}</span>
               <svg class="spec-svg" viewBox="0 0 200 6" preserveAspectRatio="none" aria-hidden="true">
-                <rect class="spec-track" x="0" y="0" width="200" height="6" rx="3"/>
+                <rect class="spec-track" x="0" y="0" width="200" height="6" rx="1.5"/>
                 <rect class="spec-fill ${idx === 0 ? 'spec-fill-0' : ''}" x="0" y="0" width="${
                 records.length && d.pctOfMax > 0 ? Math.max(4, d.pctOfMax * 2) : 0
-              }" height="6" rx="3"/>
+              }" height="6" rx="1.5"/>
               </svg>
               <span class="spec-pct">${records.length ? `${d.sharePct}%` : '0%'}</span>
             </div>`
@@ -464,6 +788,34 @@ function renderTrace() {
 
       <div id="log-stream" class="log-stream"></div>
     </div>`
+
+  const loginBtn = $('#trace-login', main)
+  if (loginBtn) loginBtn.onclick = openVaultModal
+  const vaultBtn = $('#trace-vault', main)
+  if (vaultBtn) vaultBtn.onclick = openVaultModal
+
+  const shredBtn = $('#shred-all', main)
+  if (shredBtn) {
+    let armed = false
+    let armTimer = 0
+    const origText = shredBtn.textContent
+    shredBtn.onclick = () => {
+      if (!armed) {
+        armed = true
+        shredBtn.textContent = t('确认销毁？', 'Confirm?')
+        shredBtn.classList.add('is-armed')
+        armTimer = window.setTimeout(() => {
+          armed = false
+          shredBtn.textContent = origText
+          shredBtn.classList.remove('is-armed')
+        }, 3000)
+        return
+      }
+      clearTimeout(armTimer)
+      shredAllRecords()
+      renderTrace()
+    }
+  }
 
   const poster = $('#poster', main)
   const chipsBox = $('#word-chips', main)
@@ -519,10 +871,7 @@ function renderTrace() {
   }
 
   const stream = $('#log-stream', main)
-  const moodMap = a =>
-    a <= 2 ? t('爽多了', 'Lighter') : a === 3 ? t('缓了点', 'Calmer') : t('还堵着', 'Heavy')
-
-  records.slice(0, 24).forEach(r => {
+  records.slice(0, 32).forEach(r => {
     const row = document.createElement('div')
     row.className = 'log-row'
 
@@ -535,7 +884,6 @@ function renderTrace() {
     })} · ×${Number(r.vases || 1)}`
     row.append(timeEl)
 
-    // Real extracted user words
     const wordList = Array.isArray(r.words) ? r.words : []
     if (wordList.length) {
       const wordsEl = document.createElement('span')
@@ -547,7 +895,6 @@ function renderTrace() {
       row.append(wordsEl)
     }
 
-    // Concise #Emotion summary badges right beside real words!
     const emoList = Array.isArray(r.emotions)
       ? r.emotions
       : Array.isArray(r.tags)
@@ -564,10 +911,6 @@ function renderTrace() {
       })
       row.append(emoWrap)
     }
-
-    const moodEl = document.createElement('span')
-    moodEl.className = 'log-mood'
-    moodEl.textContent = moodMap(Number(r.after) || 2)
 
     const del = document.createElement('button')
     del.type = 'button'
@@ -591,11 +934,11 @@ function renderTrace() {
       clearTimeout(timer)
       if (r.sid && r.sid === liveSessionId) resetLiveSessionState()
       records = records.filter(item => item !== r)
-      save()
+      saveRecords()
       renderTrace()
     }
 
-    row.append(moodEl, del)
+    row.append(del)
     stream.append(row)
   })
 
@@ -603,7 +946,11 @@ function renderTrace() {
 }
 
 window.addEventListener('keydown', e => {
-  if (view === 'studio' && stageCtrl) {
+  if (e.key === 'Escape' && !vaultModal.hidden) {
+    closeVaultModal()
+    return
+  }
+  if (view === 'studio' && stageCtrl && vaultModal.hidden) {
     const tag = document.activeElement?.tagName
     if (tag === 'INPUT' || tag === 'BUTTON') return
     if (e.code === 'Space') {
@@ -617,6 +964,8 @@ window.addEventListener('keydown', e => {
     }
   }
 })
+
+$('#auth-btn').onclick = openVaultModal
 
 $('#mute').onclick = () => {
   toggleMute()
@@ -641,7 +990,6 @@ $('#guide').onclick = () => {
 
 $('#logs').onclick = () => {
   if (view === 'studio' && rants.length > 0 && smashedInSession === 0) {
-    // Even if user only bottled rants and immediately clicked "轨迹" before smashing, reflect those bottled rants!
     smashedRants.push(...rants)
     rants = []
     syncLiveSessionRecord()
@@ -650,8 +998,9 @@ $('#logs').onclick = () => {
 }
 
 window.addEventListener('storage', e => {
-  if (!e.key || e.key === STORAGE_KEY || e.key === LEGACY_KEY) {
-    load()
+  if (!e.key || e.key === AUTH_KEY || (currentUser && e.key === vaultKeyFor(currentUser))) {
+    loadAuth()
+    loadRecords()
     updateHeader()
     if (view === 'trace') renderTrace()
   }
