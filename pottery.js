@@ -1,7 +1,7 @@
 // Multi-object Fragile Table & Chain-Reaction Destruction Engine for Breakage.
 // Zero auto-shatter on spawn, O(1) cached spawning for rapid spam-clicking,
 // object-to-object bowling collisions, and full-table arm-sweep destruction.
-import { playPlace, playCrack, playShatter, playTinkle } from './sound.js?v=2'
+import { playPlace, playCrack, playShatter, playTinkle } from './sound.js?v=3'
 
 const paintCache = new Map()
 const templateCache = new Map()
@@ -160,7 +160,7 @@ function drawGlossRibbon(c, x1, y1, cx1, cy1, x2, y2, width, alpha) {
   c.restore()
 }
 
-function paintItem(type) {
+export function paintItem(type) {
   if (paintCache.has(type)) return paintCache.get(type)
   const canvas = document.createElement('canvas')
   canvas.width = 800
@@ -666,7 +666,7 @@ function paintItem(type) {
 }
 
 // Pre-classify & cache Voronoi shard templates per item type so spam-spawning is O(1) instant!
-function getShardTemplate(type) {
+export function getShardTemplate(type) {
   if (templateCache.has(type)) return templateCache.get(type)
   const item = ITEMS[type]
   const pot = paintItem(type)
@@ -712,7 +712,7 @@ function getShardTemplate(type) {
   return cells
 }
 
-export function createBreakageStage(canvas, { type: initialType = 0, onFirstTouch, onWillImpact, onShatter }) {
+export function createBreakageStage(canvas, { type: initialType = 0, disableGuide = false, onFirstTouch, onWillImpact, onShatter }) {
   const c = canvas.getContext('2d')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -1508,7 +1508,7 @@ export function createBreakageStage(canvas, { type: initialType = 0, onFirstTouc
 
   function isGuideActive(now) {
     // Only show tutorial gesture guide before the user's first smash (never nag once they know how to smash!)
-    if (reduce || sweepingClear || grabbedEntity || swiping || entities.length === 0) return false
+    if (disableGuide || reduce || sweepingClear || grabbedEntity || swiping || entities.length === 0) return false
     if (totalSmashedHere > 0) return false
     return now >= guideShowAfter
   }
@@ -1517,7 +1517,7 @@ export function createBreakageStage(canvas, { type: initialType = 0, onFirstTouc
     if (now < hitStopUntil) return true
     if (sweepingClear && sweepProgress < 1) return true
     if (isGuideActive(now)) return true
-    if (!reduce && !sweepingClear && entities.length > 0 && now < guideShowAfter) return true
+    if (!disableGuide && !reduce && !sweepingClear && entities.length > 0 && now < guideShowAfter) return true
     if (shakeAmp > 0 || flashAlpha > 0 || grabbedEntity || comboFade > 0) return true
     if (chips.length || shockwaves.length || ashMotes.length || wordShards.length || slashTrail.length) return true
     for (const ent of entities) {
@@ -2284,6 +2284,31 @@ export function createBreakageStage(canvas, { type: initialType = 0, onFirstTouc
       // Immediately cue the animated horizontal sweep comet across the freshly placed row!
       guideShowAfter = performance.now() + 260
       playPlace(ITEMS[startType % ITEMS.length].material)
+      ensureLoop()
+    },
+    // Cleanly set exact target lineup on the table (used by the interactive Gameplay Guide sandbox)
+    resetTable(types = [0]) {
+      grabbedEntity = null
+      holdingStill = false
+      chargeLevel = 0
+      activeShards.length = 0
+      latexShreds.length = 0
+      entities.length = 0
+      const list = Array.isArray(types) ? types : [types]
+      const count = Math.min(maxEntitiesAllowed(), list.length)
+      if (count === 1) {
+        entities.push(createEntity(list[0], W / 2, true))
+      } else if (count > 1) {
+        const margin = Math.max(48, HALF_W + 10)
+        const span = Math.max(40, W - margin * 2)
+        for (let i = 0; i < count; i++) {
+          const x = margin + (i / (count - 1)) * span
+          const ent = createEntity(list[i], x, true)
+          ent.spawnScale = Math.max(0.24, 0.48 - i * 0.04)
+          entities.push(ent)
+        }
+      }
+      if (count > 0) playPlace(ITEMS[list[0] % ITEMS.length].material)
       ensureLoop()
     },
     // Gentle exhale sweep before navigating to Trace

@@ -1,11 +1,12 @@
-import { ITEMS, createBreakageStage } from './pottery.js?v=2'
-import { isMuted, toggleMute, playGulp, playExhale } from './sound.js?v=2'
+import { ITEMS, createBreakageStage } from './pottery.js?v=3'
+import { isMuted, toggleMute, playGulp, playExhale } from './sound.js?v=3'
 import {
   analyzeRants,
   inferBeforeWeight,
   summarizeRecords,
   renderWordCloudPoster
-} from './insights.js?v=2'
+} from './insights.js?v=3'
+import { mountGuide } from './guide.js?v=3'
 
 const $ = (s, root = document) => root.querySelector(s)
 const $$ = (s, root = document) => [...root.querySelectorAll(s)]
@@ -13,10 +14,11 @@ const main = $('#app')
 const STORAGE_KEY = 'breakage.logs.v1'
 const LEGACY_KEY = 'vasebreaker.logs.v1'
 
-let en = (new URLSearchParams(location.search).get('lang') || navigator.language || '').startsWith('en')
+const initialParams = new URLSearchParams(location.search)
+let en = (initialParams.get('lang') || navigator.language || '').startsWith('en')
 const t = (zh, eng) => (en ? eng : zh)
 
-let view = 'studio'
+let view = initialParams.get('view') === 'guide' ? 'guide' : 'studio'
 let type = 0
 let rants = []
 let smashedRants = [] // Rants inside vessels that have actually been shattered!
@@ -26,6 +28,7 @@ let peakPower = 0
 let liveSessionId = 0 // Auto-persisted record ID so words enter the cloud the instant a vessel shatters!
 let posterTheme = 'dark'
 let stageCtrl = null
+let guideCleanup = null
 let clearCardTimer = 0
 let finishing = false
 let records = []
@@ -60,6 +63,10 @@ function destroyStage() {
   if (stageCtrl) {
     stageCtrl.destroy()
     stageCtrl = null
+  }
+  if (guideCleanup) {
+    guideCleanup()
+    guideCleanup = null
   }
 }
 
@@ -123,6 +130,10 @@ function updateHeader() {
   $('#lang').ariaLabel = t('English', '中文')
   updateMuteUI()
 
+  const guideBtn = $('#guide')
+  guideBtn.textContent = t('玩法', 'Guide')
+  guideBtn.setAttribute('aria-current', view === 'guide' ? 'page' : 'false')
+
   const logsBtn = $('#logs')
   logsBtn.setAttribute('aria-current', view === 'trace' ? 'page' : 'false')
   logsBtn.replaceChildren(document.createTextNode(t('轨迹', 'Trace')))
@@ -167,9 +178,21 @@ function flyWispToPoint(text, sourceEl, [mx, my], onArrive) {
 function render(nextView) {
   destroyStage()
   view = nextView
+  const url = new URL(location.href)
+  if (view === 'guide') url.searchParams.set('view', 'guide')
+  else url.searchParams.delete('view')
+  history.replaceState(null, '', url)
+
   updateHeader()
   window.scrollTo(0, 0)
   if (view === 'trace') return renderTrace()
+  if (view === 'guide') {
+    guideCleanup = mountGuide(main, {
+      en,
+      onStartStudio: () => render('studio')
+    })
+    return
+  }
   return renderStudio()
 }
 
@@ -612,6 +635,10 @@ $('#home').onclick = () => {
   if (view !== 'studio') render('studio')
 }
 
+$('#guide').onclick = () => {
+  render(view === 'guide' ? 'studio' : 'guide')
+}
+
 $('#logs').onclick = () => {
   if (view === 'studio' && rants.length > 0 && smashedInSession === 0) {
     // Even if user only bottled rants and immediately clicked "轨迹" before smashing, reflect those bottled rants!
@@ -630,4 +657,4 @@ window.addEventListener('storage', e => {
   }
 })
 
-render('studio')
+render(view)
