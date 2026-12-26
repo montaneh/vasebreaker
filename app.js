@@ -1,11 +1,11 @@
-import { ITEMS, createBreakageStage } from './pottery.js'
-import { isMuted, toggleMute, playGulp, playExhale } from './sound.js'
+import { ITEMS, createBreakageStage } from './pottery.js?v=2'
+import { isMuted, toggleMute, playGulp, playExhale } from './sound.js?v=2'
 import {
   analyzeRants,
   inferBeforeWeight,
   summarizeRecords,
   renderWordCloudPoster
-} from './insights.js'
+} from './insights.js?v=2'
 
 const $ = (s, root = document) => root.querySelector(s)
 const $$ = (s, root = document) => [...root.querySelectorAll(s)]
@@ -19,9 +19,11 @@ const t = (zh, eng) => (en ? eng : zh)
 let view = 'studio'
 let type = 0
 let rants = []
+let smashedRants = [] // Rants inside vessels that have actually been shattered!
 let smashedInSession = 0
 let stillMadEscalations = 0
 let peakPower = 0
+let liveSessionId = 0 // Auto-persisted record ID so words enter the cloud the instant a vessel shatters!
 let posterTheme = 'dark'
 let stageCtrl = null
 let clearCardTimer = 0
@@ -59,6 +61,51 @@ function destroyStage() {
     stageCtrl.destroy()
     stageCtrl = null
   }
+}
+
+// Upsert the live session into localStorage immediately whenever a vessel shatters,
+// so clicking "轨迹" right away ALWAYS shows your newly shattered words!
+function syncLiveSessionRecord(afterOverride = null) {
+  if (smashedInSession <= 0 && !smashedRants.length && afterOverride === null) return
+  load()
+
+  const sourceRants = smashedRants.length ? smashedRants : rants
+  const count = Math.max(1, smashedInSession)
+  const beforeVal = Math.min(5, inferBeforeWeight(sourceRants, count) + (stillMadEscalations > 0 ? 1 : 0))
+  const { words, emotions } = analyzeRants(sourceRants, beforeVal)
+
+  if (!liveSessionId) liveSessionId = Date.now()
+
+  const existingIdx = records.findIndex(r => r.sid === liveSessionId)
+  const prevAfter = existingIdx >= 0 ? records[existingIdx].after : 2
+  const entry = {
+    sid: liveSessionId,
+    time: existingIdx >= 0 ? records[existingIdx].time : liveSessionId,
+    type,
+    vases: count,
+    power: peakPower || 135,
+    before: beforeVal,
+    after: afterOverride !== null ? afterOverride : prevAfter,
+    words,
+    emotions
+  }
+
+  if (existingIdx >= 0) {
+    records[existingIdx] = entry
+  } else {
+    records.unshift(entry)
+  }
+  save()
+  updateHeader()
+}
+
+function resetLiveSessionState() {
+  rants = []
+  smashedRants = []
+  smashedInSession = 0
+  stillMadEscalations = 0
+  peakPower = 0
+  liveSessionId = 0
 }
 
 function updateMuteUI() {
@@ -201,9 +248,10 @@ function renderStudio() {
   }
 
   function syncCountBadge() {
-    if (rants.length > 0) {
+    const total = rants.length + smashedRants.length
+    if (total > 0) {
       rantCount.hidden = false
-      rantCount.textContent = `×${rants.length}`
+      rantCount.textContent = `×${total}`
     } else {
       rantCount.hidden = true
     }
@@ -247,26 +295,12 @@ function renderStudio() {
     dockExhale.classList.add('is-hidden')
     playExhale()
 
-    const count = Math.max(1, smashedInSession)
-    const beforeVal = Math.min(5, inferBeforeWeight(rants, count) + (stillMadEscalations > 0 ? 1 : 0))
-    const tags = analyzeRants(rants, beforeVal)
-
-    load()
-    records.unshift({
-      time: Date.now(),
-      type,
-      vases: count,
-      power: peakPower || 135,
-      before: beforeVal,
-      after: afterVal,
-      tags
-    })
-    save()
-
-    rants = []
-    smashedInSession = 0
-    stillMadEscalations = 0
-    peakPower = 0
+    if (rants.length) {
+      smashedRants.push(...rants)
+      rants = []
+    }
+    syncLiveSessionRecord(afterVal)
+    resetLiveSessionState()
 
     stageCtrl.sweepRubbleClear(() => {
       render('trace')
@@ -278,9 +312,18 @@ function renderStudio() {
     onWillImpact() {
       absorbPendingInput(false)
     },
-    onShatter(power, remainingIntact) {
+    onShatter(power, remainingIntact, _streak, entityRants) {
       smashedInSession++
       peakPower = Math.max(peakPower, power)
+      if (Array.isArray(entityRants) && entityRants.length) {
+        smashedRants.push(...entityRants)
+        for (const er of entityRants) {
+          const idx = rants.indexOf(er)
+          if (idx >= 0) rants.splice(idx, 1)
+        }
+      }
+      // Immediately record shattered words into local stats so clicking "轨迹" anytime shows them!
+      syncLiveSessionRecord()
 
       clearPendingTimers()
       if (remainingIntact === 0 && !finishing) {
@@ -373,7 +416,7 @@ function renderTrace() {
         </div>
 
         <div id="word-chips" class="word-chips"></div>
-        <p class="micro-note">${t('点击词条可隐藏 · 原话已随碎片彻底销毁', 'Tap words to hide · Raw text destroyed forever')}</p>
+        <p class="micro-note">${t('真实分词 + 人名号码自动打码 · 点击任意词条可隐藏', 'Real words + auto-masked names/numbers · Tap any chip to hide')}</p>
       </section>
 
       <section class="spectrum-card">
@@ -386,7 +429,7 @@ function renderTrace() {
               <svg class="spec-svg" viewBox="0 0 200 6" preserveAspectRatio="none" aria-hidden="true">
                 <rect class="spec-track" x="0" y="0" width="200" height="6" rx="3"/>
                 <rect class="spec-fill ${idx === 0 ? 'spec-fill-0' : ''}" x="0" y="0" width="${
-                records.length ? Math.max(4, d.pctOfMax * 2) : 0
+                records.length && d.pctOfMax > 0 ? Math.max(4, d.pctOfMax * 2) : 0
               }" height="6" rx="3"/>
               </svg>
               <span class="spec-pct">${records.length ? `${d.sharePct}%` : '0%'}</span>
@@ -413,7 +456,7 @@ function renderTrace() {
   summary.words.forEach(w => {
     const chip = document.createElement('button')
     chip.type = 'button'
-    chip.className = 'word-chip'
+    chip.className = `word-chip ${w.kind === 'emotion' ? 'emotion' : ''}`
     chip.setAttribute('aria-pressed', 'true')
     chip.textContent = en ? w.en : w.zh
     chip.onclick = () => {
@@ -467,14 +510,37 @@ function renderTrace() {
       hour: '2-digit',
       minute: '2-digit'
     })} · ×${Number(r.vases || 1)}`
+    row.append(timeEl)
 
-    const tags = Array.isArray(r.tags) ? r.tags : analyzeRants(r.note ? [r.note] : [], Number(r.before) || 4)
-    const tagsEl = document.createElement('span')
-    tagsEl.className = 'log-tags'
-    tagsEl.textContent = tags
-      .slice(0, 3)
-      .map(tg => `#${en ? tg.en : tg.zh}`)
-      .join(' ')
+    // Real extracted user words
+    const wordList = Array.isArray(r.words) ? r.words : []
+    if (wordList.length) {
+      const wordsEl = document.createElement('span')
+      wordsEl.className = 'log-words'
+      wordsEl.textContent = wordList
+        .slice(0, 5)
+        .map(w => (en ? w.en : w.zh))
+        .join(' · ')
+      row.append(wordsEl)
+    }
+
+    // Concise #Emotion summary badges right beside real words!
+    const emoList = Array.isArray(r.emotions)
+      ? r.emotions
+      : Array.isArray(r.tags)
+        ? r.tags.slice(0, 2).map(tg => ({ zh: `#${tg.zh.replace(/^#/, '')}`, en: `#${(tg.en || tg.zh).replace(/^#/, '')}` }))
+        : []
+    if (emoList.length) {
+      const emoWrap = document.createElement('span')
+      emoWrap.className = 'log-emotions'
+      emoList.slice(0, 2).forEach(em => {
+        const badge = document.createElement('span')
+        badge.className = 'log-emo-badge'
+        badge.textContent = en ? (em.shortEn || em.en) : (em.shortZh || em.zh)
+        emoWrap.append(badge)
+      })
+      row.append(emoWrap)
+    }
 
     const moodEl = document.createElement('span')
     moodEl.className = 'log-mood'
@@ -500,12 +566,13 @@ function renderTrace() {
         return
       }
       clearTimeout(timer)
+      if (r.sid && r.sid === liveSessionId) resetLiveSessionState()
       records = records.filter(item => item !== r)
       save()
       renderTrace()
     }
 
-    row.append(timeEl, tagsEl, moodEl, del)
+    row.append(moodEl, del)
     stream.append(row)
   })
 
@@ -546,6 +613,12 @@ $('#home').onclick = () => {
 }
 
 $('#logs').onclick = () => {
+  if (view === 'studio' && rants.length > 0 && smashedInSession === 0) {
+    // Even if user only bottled rants and immediately clicked "轨迹" before smashing, reflect those bottled rants!
+    smashedRants.push(...rants)
+    rants = []
+    syncLiveSessionRecord()
+  }
   render(view === 'trace' ? 'studio' : 'trace')
 }
 

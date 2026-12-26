@@ -1,7 +1,7 @@
 // Multi-object Fragile Table & Chain-Reaction Destruction Engine for Breakage.
 // Zero auto-shatter on spawn, O(1) cached spawning for rapid spam-clicking,
 // object-to-object bowling collisions, and full-table arm-sweep destruction.
-import { playPlace, playCrack, playShatter, playTinkle } from './sound.js'
+import { playPlace, playCrack, playShatter, playTinkle } from './sound.js?v=2'
 
 const paintCache = new Map()
 const templateCache = new Map()
@@ -1104,7 +1104,7 @@ export function createBreakageStage(canvas, { type: initialType = 0, onFirstTouc
     guideShowAfter = performance.now() + 4500
 
     trimDebrisCaps()
-    if (onShatter) onShatter(power, entities.length, comboStreak)
+    if (onShatter) onShatter(power, entities.length, comboStreak, ent.rants)
     ensureLoop()
   }
 

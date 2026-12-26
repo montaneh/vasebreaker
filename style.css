@@ -650,9 +650,27 @@ main {
   color: var(--subtle);
 }
 
-.log-tags {
+.word-chip.emotion {
+  border: 1px dashed var(--line-strong);
+  color: var(--accent);
+}
+
+.log-words {
   color: var(--ink);
   font-weight: 500;
+}
+
+.log-emotions {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.log-emo-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
 }
 
 .log-mood {
