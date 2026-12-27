@@ -1,8 +1,8 @@
 // Interactive "Play-to-Learn" Gameplay Introduction Page for Breakage.
 // Every card is a live, touchable mini-toy using the real physics, acoustics, and NLP engines.
-import { ITEMS, paintItem, getShardTemplate, createBreakageStage } from './pottery.js?v=10'
-import { playGulp, playShatter, playPlace } from './sound.js?v=10'
-import { redactPrivacy, analyzeRants } from './insights.js?v=10'
+import { ITEMS, paintItem, getShardTemplate, createBreakageStage } from './pottery.js?v=11'
+import { playGulp, playShatter, playPlace } from './sound.js?v=11'
+import { redactPrivacy, analyzeRants } from './insights.js?v=11'
 
 const $ = (s, root = document) => root.querySelector(s)
 const $$ = (s, root = document) => [...root.querySelectorAll(s)]

@@ -1,12 +1,12 @@
-import { ITEMS, createBreakageStage } from './pottery.js?v=10'
-import { isMuted, toggleMute, playGulp, playExhale } from './sound.js?v=10'
+import { ITEMS, createBreakageStage } from './pottery.js?v=11'
+import { isMuted, toggleMute, playGulp, playExhale } from './sound.js?v=11'
 import {
   analyzeRants,
   inferBeforeWeight,
   summarizeRecords,
   renderWordCloudPoster
-} from './insights.js?v=10'
-import { mountGuide } from './guide.js?v=10'
+} from './insights.js?v=11'
+import { mountGuide } from './guide.js?v=11'
 
 const $ = (s, root = document) => root.querySelector(s)
 const $$ = (s, root = document) => [...root.querySelectorAll(s)]
@@ -29,6 +29,8 @@ let smashedInSession = 0
 let peakPower = 0
 let liveSessionId = 0
 let posterTheme = 'dark'
+let traceScope = 'single'
+let selectedTraceSid = 0
 let stageCtrl = null
 let guideCleanup = null
 let clearCardTimer = 0
@@ -587,6 +589,8 @@ function renderStudio() {
       rants = []
     }
     syncLiveSessionRecord(afterScore)
+    traceScope = 'single'
+    selectedTraceSid = liveSessionId
     resetLiveSessionState()
 
     stageCtrl.sweepRubbleClear(() => {
@@ -692,7 +696,15 @@ function renderStudio() {
 
 function renderTrace() {
   if (currentUser) loadRecords()
-  const summary = summarizeRecords(records, en)
+  if (!currentUser || records.length <= 1) {
+    traceScope = 'single'
+  }
+  const activeRecord =
+    records.find(r => (r.sid || r.time) === selectedTraceSid) || records[0] || null
+  if (activeRecord) selectedTraceSid = activeRecord.sid || activeRecord.time
+  const isLatestSelected = !activeRecord || activeRecord === records[0]
+  const scopedRecords = traceScope === 'all' ? records : activeRecord ? [activeRecord] : []
+  const summary = summarizeRecords(scopedRecords, en)
   const hiddenWords = new Set()
 
   main.innerHTML = `
@@ -703,9 +715,13 @@ function renderTrace() {
             currentUser ? `VAULT // ${currentUser.name}` : `GUEST // ${t('仅留本次', 'SINGLE SESSION')}`
           }</p>
           <h1>${
-            currentUser
-              ? t('你的情绪释放轨迹', 'Your emotional trajectory')
-              : t('本次释放记录（刷新即焚）', 'Current release (vanishes on reload)')
+            !currentUser
+              ? t('本次释放记录（刷新即焚）', 'Current release (vanishes on reload)')
+              : traceScope === 'all'
+                ? t('全部情绪释放轨迹', 'Full emotional trajectory')
+                : isLatestSelected
+                  ? t('本次情绪释放分析', 'This release analysis')
+                  : t('历史单次释放分析', 'Past release analysis')
           }</h1>
         </div>
         <div class="panel-header-actions">
@@ -730,21 +746,36 @@ function renderTrace() {
         <div class="guest-banner">
           <span>${t('当前为未登录访客模式，不会保存历史，仅展示这一次释放。登录本地代号后即可保存每一次记录并长期追踪情绪轨迹。', 'Guest mode saves zero history — only this single release is shown. Sign in locally to save every session and track your mood.')}</span>
         </div>`
-          : ''
+          : records.length > 1
+            ? `
+        <div class="trace-scope-bar">
+          <div class="theme-pills" role="group" aria-label="${t('分析范围', 'Analysis scope')}">
+            <button type="button" data-scope="single" aria-pressed="${traceScope === 'single'}">${
+              isLatestSelected ? t('本次释放', 'This Release') : t('当前选中', 'Selected')
+            }</button>
+            <button type="button" data-scope="all" aria-pressed="${traceScope === 'all'}">${t(`全部轨迹 (${records.length})`, `All (${records.length})`)}</button>
+          </div>
+          <span class="scope-hint">${
+            traceScope === 'single'
+              ? t('仅统计本次输入与粉碎结果', 'Analyzing this release only')
+              : t('汇总近 14 天全部释放记录', 'Aggregated across recent history')
+          }</span>
+        </div>`
+            : ''
       }
 
       <div class="stats-strip">
         <div class="stat-box">
-          <div class="stat-k">${t('已粉碎', 'SHATTERED')}</div>
+          <div class="stat-k">${traceScope === 'all' ? t('累计粉碎', 'TOTAL SHATTERED') : t('本次粉碎', 'SHATTERED')}</div>
           <div class="stat-v">${summary.vasesSmashed}</div>
         </div>
         <div class="stat-box">
           <div class="stat-k">${t('释压指数', 'RELIEF')}</div>
-          <div class="stat-v sage">${records.length ? `${summary.reliefPct}%` : '—'}</div>
+          <div class="stat-v sage">${scopedRecords.length ? `${summary.reliefPct}%` : '—'}</div>
         </div>
         <div class="stat-box">
-          <div class="stat-k">${currentUser ? t('累计记录', 'SESSIONS') : t('高频时段', 'PEAK HOUR')}</div>
-          <div class="stat-v">${currentUser ? records.length : summary.peakWindow}</div>
+          <div class="stat-k">${traceScope === 'all' ? t('累计记录', 'SESSIONS') : t('记录时段', 'TIME WINDOW')}</div>
+          <div class="stat-v">${traceScope === 'all' ? records.length : summary.peakWindow}</div>
         </div>
       </div>
 
@@ -793,6 +824,16 @@ function renderTrace() {
   if (loginBtn) loginBtn.onclick = openVaultModal
   const vaultBtn = $('#trace-vault', main)
   if (vaultBtn) vaultBtn.onclick = openVaultModal
+
+  $$('[data-scope]', main).forEach(btn => {
+    btn.onclick = () => {
+      traceScope = btn.dataset.scope
+      if (traceScope === 'single' && records[0]) {
+        selectedTraceSid = records[0].sid || records[0].time
+      }
+      renderTrace()
+    }
+  })
 
   const shredBtn = $('#shred-all', main)
   if (shredBtn) {
@@ -873,7 +914,17 @@ function renderTrace() {
   const stream = $('#log-stream', main)
   records.slice(0, 32).forEach(r => {
     const row = document.createElement('div')
-    row.className = 'log-row'
+    const rowId = r.sid || r.time
+    const isRowActive = traceScope === 'single' && activeRecord && rowId === (activeRecord.sid || activeRecord.time)
+    row.className = `log-row${isRowActive ? ' is-active' : ''}${currentUser && records.length > 1 ? ' is-clickable' : ''}`
+    if (currentUser && records.length > 1) {
+      row.onclick = e => {
+        if (e.target.closest('.log-del')) return
+        traceScope = 'single'
+        selectedTraceSid = rowId
+        renderTrace()
+      }
+    }
 
     const dt = new Date(r.time)
     const timeEl = document.createElement('span')
@@ -919,7 +970,8 @@ function renderTrace() {
     del.ariaLabel = t('删除', 'Delete')
     let armed = false
     let timer = 0
-    del.onclick = () => {
+    del.onclick = e => {
+      e.stopPropagation()
       if (!armed) {
         armed = true
         del.classList.add('arm')

@@ -1,7 +1,7 @@
 // Multi-object Fragile Table & Chain-Reaction Destruction Engine for Breakage.
 // Zero auto-shatter on spawn, O(1) cached spawning for rapid spam-clicking,
 // object-to-object bowling collisions, and full-table arm-sweep destruction.
-import { playPlace, playCrack, playShatter, playTinkle } from './sound.js?v=10'
+import { playPlace, playCrack, playShatter, playTinkle } from './sound.js?v=11'
 
 const paintCache = new Map()
 const templateCache = new Map()
