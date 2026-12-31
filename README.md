@@ -1,6 +1,6 @@
 # Breakage
 
-[中文体验](https://montaneh.github.io/vasebreaker/?lang=zh) · [Play in English](https://montaneh.github.io/vasebreaker/?lang=en)
+[中文体验](https://montaneh.github.io/breakage/?lang=zh) · [Play in English](https://montaneh.github.io/breakage/?lang=en)
 
 A minimalist emotional-release & self-tracking web app for mobile and desktop, revisiting the [Design Interactions prototype](https://github.com/montaneh/DI-Project). Pour unspoken thoughts into ceramic vessels, crystal glassware, or balloons, smash them across the table, and track anonymized breakdown patterns through a privacy-safe word cloud card. No account, server, or build step.
 
